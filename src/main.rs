@@ -967,6 +967,9 @@ impl App for Frame {
             .on_double_click(Message::Toggle)
             .on_double_tap(Message::Toggle)
             .on_tap(Message::Tapped)
+            .on_drop(dropped)
+            .role(Role::Group)
+            .accessible_name("Picture")
             .cursor(if resting {
                 Cursor::Hidden
             } else {
@@ -1171,6 +1174,23 @@ fn divider() -> View<Message> {
         .min_size(0.0, 1.0)
         .background(Paint::Foreground(style::LINE))
         .expand_width()
+}
+
+/// What files carried over the picture's room make of it: the pointer
+/// still there under the drag, and the first picture let go of opened.
+fn dropped(carry: DropEvent) -> Option<Message> {
+    match carry.phase {
+        DropPhase::Over => {
+            (carry.carried == DragData::Files).then_some(Message::Pointed(Some((carry.x, carry.y))))
+        }
+        DropPhase::Left => Some(Message::Pointed(None)),
+        DropPhase::Dropped(DropData::Files(uris)) => uris
+            .iter()
+            .filter_map(|uri| folder::path_of(uri))
+            .find(|path| folder::is_picture(path))
+            .map(Message::Open),
+        DropPhase::Dropped(_) => None,
+    }
 }
 
 fn name(path: &Path) -> String {

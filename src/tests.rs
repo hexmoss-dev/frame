@@ -373,3 +373,18 @@ fn a_moving_picture_or_one_whose_kind_keeps_no_orientation_is_not_turned() {
     assert!(frame.with(|frame| frame.turning.is_none()));
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
+
+#[test]
+fn the_first_picture_among_files_dropped_on_the_window_is_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("notes.txt"), "not a picture").unwrap();
+    let path = png(folder.path(), "dropped.png", (40, 30));
+    let mut frame = AppDriver::new(|sender| Frame::new(sender, None));
+    assert!(frame.shows("No Picture Open"));
+    let uri = |name: &str| meridian_desktop::exec::uri_of_path(&folder.path().join(name));
+    frame.drop_files("Picture", &[&uri("notes.txt"), &uri("dropped.png")]);
+    frame.run_until("the dropped picture read", |frame| {
+        frame.with(|frame| frame.current() == Some(&path) && frame.pictures.contains_key(&path))
+    });
+    assert!(frame.shows("dropped.png"), "{:?}", frame.texts());
+}
