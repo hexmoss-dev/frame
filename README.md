@@ -33,7 +33,9 @@ its file's EXIF data gives it, which viewers apply as they show it, so no
 pixel of it is encoded again.
 
 Build with `cargo build`. The sources of `meridian-toolkit` and
-`meridian-picture` are expected beside this repository, in `../meridian`,
-with `meridian-picture-loader` built there.
+`meridian-picture` are expected beside this repository, in `../meridian`.
+`cargo run` points Frame at the `meridian-picture-loader` built there;
+started any other way, Frame runs the loader installed with the desktop,
+and `MERIDIAN_PICTURE_LOADER` names another.
 
 Licensed under the GNU General Public License, version 3 or later.
