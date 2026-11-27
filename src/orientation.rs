@@ -1,5 +1,8 @@
 //! How a picture is turned and mirrored as it shows, kept in its file as
-//! the EXIF orientation, so that turning it rewrites no pixels.
+//! the EXIF orientation, or a HEIF picture's own turn and mirror, so that
+//! turning it rewrites no pixels.
+
+mod heif;
 
 use std::{
     io::{self, Write as _},
@@ -80,13 +83,15 @@ impl Orientation {
 }
 
 /// Whether the file at `path` is of a kind whose orientation is kept as
-/// the EXIF orientation: JPEG, PNG and TIFF.
+/// the EXIF orientation, JPEG, PNG and TIFF, or HEIF's own: HEIC and AVIF.
 pub fn keeps_orientation(path: &Path) -> bool {
     let ending = path.extension().map(std::ffi::OsStr::to_ascii_lowercase);
     ending.is_some_and(|ending| {
-        ["jpg", "jpeg", "jpe", "jfif", "png", "tif", "tiff"]
-            .iter()
-            .any(|kept| ending == *kept)
+        [
+            "jpg", "jpeg", "jpe", "jfif", "png", "tif", "tiff", "heic", "heif", "hif", "avif",
+        ]
+        .iter()
+        .any(|kept| ending == *kept)
     })
 }
 
@@ -101,6 +106,7 @@ pub fn turn(path: &Path, turn: Turn) -> io::Result<()> {
     let turned = match Kind::of(&bytes) {
         Some(Kind::Jpeg) => jpeg(&bytes, turn)?,
         Some(Kind::Png) => png(&bytes, turn)?,
+        Some(Kind::Heif) => heif::turned(&bytes, turn)?,
         Some(Kind::Tiff) => {
             let mut tiff = bytes;
             let now = orientation_of(&tiff).turned(turn);
@@ -125,6 +131,7 @@ enum Kind {
     Jpeg,
     Png,
     Tiff,
+    Heif,
 }
 
 impl Kind {
@@ -135,6 +142,8 @@ impl Kind {
             Some(Self::Png)
         } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
             Some(Self::Tiff)
+        } else if heif::is_heif(bytes) {
+            Some(Self::Heif)
         } else {
             None
         }

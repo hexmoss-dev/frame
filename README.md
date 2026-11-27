@@ -35,7 +35,10 @@ on the desktop.
 
 Rotating or flipping a JPEG, PNG or TIFF picture changes the orientation
 its file's EXIF data gives it, which viewers apply as they show it, so no
-pixel of it is encoded again.
+pixel of it is encoded again. A HEIC or AVIF picture keeps its turn and
+mirror among its own properties, which are changed the same way, with
+those of its thumbnail and alpha and the EXIF orientation that agreed
+with them.
 
 Build with `just build` and install with `sudo just install`, to
 `/usr/local` unless `prefix` says otherwise; `just set-default` makes

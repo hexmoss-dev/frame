@@ -345,6 +345,27 @@ fn a_picture_turned_and_mirrored_keeps_its_orientation_in_its_file() {
 }
 
 #[test]
+fn a_heic_or_avif_picture_turned_and_mirrored_is_read_again_as_turned() {
+    use crate::orientation::Turn;
+    let folder = tempfile::tempdir().unwrap();
+    let pictures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pictures");
+    for name in ["quarters.heic", "quarters.avif"] {
+        let path = folder.path().join(name);
+        std::fs::copy(pictures.join(name), &path).unwrap();
+        let mut frame = opened(&path);
+        assert_eq!(own(&frame), Some((48, 32)), "{name}");
+        frame.send(Message::Turn(Turn::Clockwise));
+        frame.run_until("read again turned", |frame| own(frame) == Some((32, 48)));
+        frame.send(Message::Turn(Turn::Vertically));
+        frame.send(Message::Turn(Turn::Anticlockwise));
+        frame.run_until("both written", |frame| {
+            frame.with(|frame| frame.turning.is_none() && frame.turns.is_empty())
+        });
+        frame.run_until("read again", |frame| own(frame) == Some((48, 32)));
+    }
+}
+
+#[test]
 fn a_jpeg_without_exif_data_is_given_its_orientation() {
     use crate::orientation::Turn;
     let folder = tempfile::tempdir().unwrap();
