@@ -2,6 +2,7 @@
 //! swipe away.
 
 mod decoded;
+mod details;
 mod folder;
 mod zoom;
 
@@ -18,6 +19,7 @@ use meridian_toolkit::{files, prelude::*};
 
 use crate::{
     decoded::Decoded,
+    details::Details,
     zoom::{Shown, Zoom},
 };
 
@@ -41,6 +43,10 @@ const SHARP_ENOUGH: f32 = 1.1;
 /// A drawing drawn again larger is drawn a whole number of these pixels on
 /// its longest side, so that zooming draws it again only now and then.
 const DRAWN_STEP: u32 = 512;
+/// Room around the details, and between their groups and rows.
+const DETAILS_SIDES: f32 = 16.0;
+const DETAILS_GROUPS: f32 = 12.0;
+const DETAILS_ROWS: f32 = 10.0;
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -129,6 +135,9 @@ pub enum Message {
     /// The next frame of a moving picture is due, for the picture shown
     /// as the count of pictures shown says.
     Tick(u64),
+    /// Shows or hides the details of the picture shown.
+    Details,
+    Detailed(PathBuf, Details),
 }
 
 /// A picture read to show: its own size, the size it was read at, and its
@@ -189,6 +198,11 @@ struct Frame {
     resting: bool,
     moves: u64,
     rest: Option<Timer>,
+    /// Whether the details are shown, and those of the picture shown,
+    /// read only while they are.
+    details_open: bool,
+    details: Option<(PathBuf, Details)>,
+    detailing: Option<Task>,
 }
 
 impl Frame {
@@ -222,6 +236,9 @@ impl Frame {
             resting: false,
             moves: 0,
             rest: None,
+            details_open: false,
+            details: None,
+            detailing: None,
         }
     }
 
@@ -290,6 +307,22 @@ impl Frame {
         }
         self.fit();
         self.tick();
+        self.read_details();
+    }
+
+    /// Reads what the file of the picture shown says of it, while the
+    /// details are shown.
+    fn read_details(&mut self) {
+        let Some(path) = self.current().map(Path::to_owned) else {
+            return;
+        };
+        if !self.details_open || self.details.as_ref().is_some_and(|(read, _)| *read == path) {
+            return;
+        }
+        self.detailing = Some(self.sender.spawn_blocking(move || {
+            let details = details::read(&path);
+            Message::Detailed(path, details)
+        }));
     }
 
     fn read(&mut self, path: PathBuf) {
@@ -662,6 +695,16 @@ impl App for Frame {
                     self.tick();
                 }
             }
+            Message::Details => {
+                self.details_open = !self.details_open;
+                self.read_details();
+            }
+            Message::Detailed(path, details) => {
+                if self.current() == Some(path.as_path()) {
+                    self.detailing = None;
+                    self.details = Some((path, details));
+                }
+            }
         }
     }
 
@@ -735,6 +778,12 @@ impl App for Frame {
             .shortcut("<Control>0", Message::Whole)
             .shortcut("1", Message::Actual)
             .shortcut("F11", Message::Fullscreen(!fullscreen));
+        let body = match self.current() {
+            Some(path) => body
+                .info(self.details_panel(path))
+                .info_open(self.details_open, Message::Details),
+            None => body,
+        };
         if fullscreen {
             body.shortcut("Escape", Message::Fullscreen(false))
         } else {
@@ -796,6 +845,61 @@ impl Frame {
             picture.animate(Spring::QUICK)
         }
     }
+}
+
+impl Frame {
+    /// What is known of the picture at `path`: what it shows, of its file,
+    /// and of the camera it was taken with.
+    fn details_panel(&self, path: &Path) -> View<Message> {
+        let mut file = Vec::new();
+        if let Some(Picture::Read { own, .. }) = self.pictures.get(path) {
+            file.push(detail(
+                "Dimensions",
+                format!("{} × {} pixels", own.0, own.1),
+            ));
+        }
+        let mut camera = Vec::new();
+        if let Some((_, details)) = self.details.as_ref().filter(|(read, _)| read == path) {
+            file.push(detail("Size", details::size(details.bytes)));
+            file.extend((details.modified).map(|at| detail("Modified", details::written(at))));
+            camera.extend((details.taken).map(|at| detail("Taken", details::written(at))));
+            camera.extend((details.camera.clone()).map(|camera| detail("Camera", camera)));
+            camera.extend((details.lens.clone()).map(|lens| detail("Lens", lens)));
+            camera.extend((details.exposure.clone()).map(|exposure| detail("Exposure", exposure)));
+        }
+        file.extend(
+            path.parent()
+                .map(|folder| detail("Folder", folder.display().to_string())),
+        );
+        let content = meridian_toolkit::column![
+            label(name(path)).font(Font::HEADING).wrap(),
+            divider(),
+            column(file).spacing(DETAILS_ROWS),
+            ..(!camera.is_empty()).then(divider),
+            ..(!camera.is_empty()).then(|| column(camera).spacing(DETAILS_ROWS)),
+        ]
+        .spacing(DETAILS_GROUPS)
+        .margin(Insets::all(DETAILS_SIDES));
+        scroll(Axis::Down, content).expand().into()
+    }
+}
+
+/// `value` under its `title`, as the details show it.
+fn detail(title: &str, value: String) -> View<Message> {
+    meridian_toolkit::column![
+        label(title).font(Font::SMALL).opacity(style::DIM),
+        label(value).wrap(),
+    ]
+    .spacing(2.0)
+    .into()
+}
+
+/// A hairline between groups of details.
+fn divider() -> View<Message> {
+    empty()
+        .min_size(0.0, 1.0)
+        .background(Paint::Foreground(style::LINE))
+        .expand_width()
 }
 
 fn name(path: &Path) -> String {

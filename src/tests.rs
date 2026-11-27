@@ -191,3 +191,64 @@ fn a_moving_picture_goes_on_to_its_next_frame() {
         shown.with(|frame| frame.played >= 1)
     });
 }
+
+/// A JPEG of one colour whose EXIF data names the camera it was taken
+/// with.
+fn photo(folder: &Path) -> PathBuf {
+    use exif::{Field, In, Rational, Tag, Value, experimental::Writer};
+    let mut jpeg = Vec::new();
+    image::RgbImage::from_pixel(40, 30, image::Rgb([200, 120, 40]))
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    let field = |tag, value| Field {
+        tag,
+        ifd_num: In::PRIMARY,
+        value,
+    };
+    let text = |text: &str| Value::Ascii(vec![text.as_bytes().to_vec()]);
+    let ratio = |num, denom| Value::Rational(vec![Rational { num, denom }]);
+    let fields = [
+        field(Tag::Make, text("Canon")),
+        field(Tag::Model, text("Canon EOS R6")),
+        field(Tag::DateTimeOriginal, text("2024:05:01 13:45:10")),
+        field(Tag::FNumber, ratio(28, 10)),
+        field(Tag::ExposureTime, ratio(1, 250)),
+        field(Tag::PhotographicSensitivity, Value::Short(vec![400])),
+        field(Tag::FocalLength, ratio(50, 1)),
+    ];
+    let mut writer = Writer::new();
+    for field in &fields {
+        writer.push_field(field);
+    }
+    let mut tiff = std::io::Cursor::new(Vec::new());
+    writer.write(&mut tiff, false).unwrap();
+    let exif = [b"Exif\0\0".as_slice(), tiff.get_ref()].concat();
+    let length = u16::try_from(exif.len() + 2).unwrap().to_be_bytes();
+    let path = folder.join("photo.jpg");
+    let app1 = [&[0xff, 0xe1], length.as_slice(), &exif].concat();
+    std::fs::write(&path, [&jpeg[..2], &app1, &jpeg[2..]].concat()).unwrap();
+    path
+}
+
+#[test]
+fn the_details_tell_the_picture_s_size_and_the_camera_it_was_taken_with() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&photo(folder.path()));
+    assert!(!frame.shows("Dimensions"), "hidden until asked for");
+    let read = frame.with(|frame| frame.details.is_some() || frame.detailing.is_some());
+    assert!(!read, "the file is read for them only while they show");
+    frame.send(Message::Details);
+    frame.run_until("the details read", |frame| frame.shows("Camera"));
+    for shown in [
+        "40 × 30 pixels",
+        "Canon EOS R6",
+        "ƒ/2.8 · 1/250\u{a0}s · ISO\u{a0}400 · 50\u{a0}mm",
+    ] {
+        assert!(frame.shows(shown), "{shown}: {:?}", frame.texts());
+    }
+    frame.send(Message::Details);
+    assert!(!frame.shows("Camera"));
+}

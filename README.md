@@ -16,6 +16,11 @@ drag or a touchpad moves a zoomed picture, and a drag across a whole one
 turns to the next. A double click or a double tap goes between the whole
 picture and its actual size.
 
+F8, or Show Details in the window menu, shows beside the picture its
+size, its file's dates and, from its EXIF data, when it was taken and the
+camera, lens and exposure it was taken with. The file is read for them
+only while they show.
+
 Build with `cargo build`. The sources of `meridian-toolkit` and
 `meridian-picture` are expected beside this repository, in `../meridian`,
 with `meridian-picture-loader` built there.

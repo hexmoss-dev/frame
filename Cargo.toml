@@ -12,14 +12,16 @@ path = "src/main.rs"
 
 [dependencies]
 blocking = "1.6"
+kamadak-exif = "0.6"
 meridian-picture = { path = "../meridian/crates/meridian-picture" }
+meridian-time = { path = "../meridian/crates/meridian-time" }
 meridian-toolkit = { path = "../meridian/crates/meridian-toolkit" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 async-io = "2.6"
-image = { version = "0.25", default-features = false, features = ["gif", "png"] }
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
 tempfile = "3"
 
 [lints.rust]
