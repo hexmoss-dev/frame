@@ -23,7 +23,8 @@ only while they show.
 
 Delete moves the picture shown to the trash and shows the next one; Undo
 on the note that follows puts it back. Ctrl+C copies the picture's file,
-to paste where files are taken.
+to paste where files are taken. Open With in the window menu lists the
+other apps that open pictures of its kind, those chosen for it first.
 
 Build with `cargo build`. The sources of `meridian-toolkit` and
 `meridian-picture` are expected beside this repository, in `../meridian`,

@@ -4,6 +4,7 @@
 mod decoded;
 mod details;
 mod folder;
+mod openers;
 mod zoom;
 
 use std::{
@@ -21,6 +22,7 @@ use meridian_toolkit::{files, prelude::*};
 use crate::{
     decoded::Decoded,
     details::Details,
+    openers::{Catalog, Opener},
     zoom::{Shown, Zoom},
 };
 
@@ -150,6 +152,10 @@ pub enum Message {
     /// came back to.
     PutBack(PathBuf),
     Returned(Result<PathBuf, String>),
+    /// The apps a picture can be opened in, read.
+    Catalogued(Arc<Catalog>),
+    /// Opens the picture shown in the app of this id.
+    OpenWith(String),
 }
 
 /// A picture read to show: its own size, the size it was read at, and its
@@ -215,10 +221,16 @@ struct Frame {
     details_open: bool,
     details: Option<(PathBuf, Details)>,
     detailing: Option<Task>,
+    /// The apps pictures can be opened in, once read, and those for the
+    /// picture shown.
+    catalog: Option<Arc<Catalog>>,
+    cataloguing: Option<Task>,
+    openers: Vec<Opener>,
 }
 
 impl Frame {
     fn new(sender: Sender<Message>, display: Option<Display>) -> Self {
+        let cataloguing = sender.spawn_blocking(|| Message::Catalogued(Arc::new(Catalog::load())));
         Self {
             sender,
             display,
@@ -251,6 +263,9 @@ impl Frame {
             details_open: false,
             details: None,
             detailing: None,
+            catalog: None,
+            cataloguing: Some(cataloguing),
+            openers: Vec::new(),
         }
     }
 
@@ -320,6 +335,15 @@ impl Frame {
         self.fit();
         self.tick();
         self.read_details();
+        self.find_openers();
+    }
+
+    /// The apps the picture shown can be opened in.
+    fn find_openers(&mut self) {
+        self.openers = match (&self.catalog, self.current()) {
+            (Some(catalog), Some(path)) => catalog.openers(path, ID),
+            _ => Vec::new(),
+        };
     }
 
     /// Reads what the file of the picture shown says of it, while the
@@ -786,6 +810,17 @@ impl App for Frame {
                     })
                     .detach();
             }
+            Message::Catalogued(catalog) => {
+                self.cataloguing = None;
+                self.catalog = Some(catalog);
+                self.find_openers();
+            }
+            Message::OpenWith(app_id) => {
+                if let Some(path) = self.current() {
+                    let uri = meridian_desktop::exec::uri_of_path(path);
+                    self.sender.open_in(app_id, uri);
+                }
+            }
             Message::Returned(back) => match back {
                 Ok(path) => self.returned(path),
                 Err(error) => {
@@ -848,11 +883,7 @@ impl App for Frame {
                 icon_button("view-fullscreen-symbolic", "Fullscreen")
                     .on_press(Message::Fullscreen(true))
             })
-            .menu(vec![
-                MenuItem::new("Open…", Message::Choose),
-                MenuItem::new("Copy", Message::Copy).enabled(self.current().is_some()),
-                MenuItem::new("Move to Trash", Message::Trash).enabled(self.current().is_some()),
-            ]);
+            .menu(self.menu());
         let body = Body::page(page)
             .shortcut("<Control>o", Message::Choose)
             .shortcut("<Control>c", Message::Copy)
@@ -887,6 +918,23 @@ impl App for Frame {
 }
 
 impl Frame {
+    /// The window menu's own items.
+    fn menu(&self) -> Vec<MenuItem<Message>> {
+        let shown = self.current().is_some();
+        let mut items = vec![MenuItem::new("Open…", Message::Choose)];
+        if !self.openers.is_empty() {
+            let apps = (self.openers.iter())
+                .map(|app| MenuItem::new(app.name.clone(), Message::OpenWith(app.id.clone())))
+                .collect();
+            items.push(MenuItem::submenu("Open With", [apps]));
+        }
+        items.extend([
+            MenuItem::new("Copy", Message::Copy).enabled(shown),
+            MenuItem::new("Move to Trash", Message::Trash).enabled(shown),
+        ]);
+        items
+    }
+
     /// What the picture's room shows: the picture, or what stands for it.
     fn content(&self) -> View<Message> {
         let Some(path) = self.current() else {

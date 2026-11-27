@@ -283,3 +283,16 @@ fn a_picture_moved_to_the_trash_gives_way_to_the_next_and_comes_back_on_undo() {
     assert!(frame.shows("2 of 3"));
     assert!(path.exists());
 }
+
+#[test]
+fn a_picture_is_opened_in_the_app_chosen_for_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "a.png", (8, 8));
+    let mut frame = opened(&path);
+    frame.send(Message::OpenWith("org.example.Paint.desktop".to_owned()));
+    let uri = meridian_desktop::exec::uri_of_path(&path);
+    assert_eq!(
+        frame.opened_in(),
+        [("org.example.Paint.desktop".to_owned(), uri)]
+    );
+}
