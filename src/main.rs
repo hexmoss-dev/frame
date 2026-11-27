@@ -1,0 +1,809 @@
+//! Frame: a picture at a time, and the others in its folder a key or a
+//! swipe away.
+
+mod decoded;
+mod folder;
+mod zoom;
+
+use std::{
+    cell::Cell,
+    collections::HashMap,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
+    time::Duration,
+};
+
+use meridian_toolkit::{files, prelude::*};
+
+use crate::{
+    decoded::Decoded,
+    zoom::{Shown, Zoom},
+};
+
+const ID: &str = "org.meridian.Frame";
+/// How far a whole picture is dragged aside to go on to the one beside it.
+const TURN: f32 = 80.0;
+/// How much a notch of the wheel zooms, and a touchpad's pixel with Ctrl
+/// held.
+const NOTCH_ZOOM: f32 = 1.2;
+const PIXEL_ZOOM: f32 = 1.01;
+/// How much the keys zoom at a press.
+const KEY_ZOOM: f32 = 1.5;
+/// How long the pointer rests in a fullscreen window before the toolbar
+/// and the pointer step aside.
+const REST: Duration = Duration::from_secs(2);
+/// The room a picture is read to cover before the window is laid out.
+const FIRST_ROOM: (f32, f32) = (960.0, 680.0);
+/// How much larger than what was read a picture shows before it is read
+/// again larger.
+const SHARP_ENOUGH: f32 = 1.1;
+/// A drawing drawn again larger is drawn a whole number of these pixels on
+/// its longest side, so that zooming draws it again only now and then.
+const DRAWN_STEP: u32 = 512;
+
+fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::builder()
+                .with_default_directive(tracing_subscriber::filter::LevelFilter::WARN.into())
+                .from_env_lossy(),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    let about = About {
+        icon: "image-x-generic".to_owned(),
+        name: "Frame".to_owned(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        developer: "Meridian".to_owned(),
+        license: env!("CARGO_PKG_LICENSE").to_owned(),
+        ..About::default()
+    };
+    let keys = |name: &str, keys: &[&str]| {
+        (
+            name.to_owned(),
+            keys.iter().map(|key| (*key).to_owned()).collect(),
+        )
+    };
+    let shortcuts = ShortcutSection {
+        title: "Frame".to_owned(),
+        shortcuts: vec![
+            keys("Open", &["<Control>o"]),
+            keys("Next Picture", &["Right", "Page_Down"]),
+            keys("Previous Picture", &["Left", "Page_Up"]),
+            keys("First Picture", &["Home"]),
+            keys("Last Picture", &["End"]),
+            keys("Zoom In", &["plus", "<Control>plus"]),
+            keys("Zoom Out", &["minus", "<Control>minus"]),
+            keys("Whole Picture", &["0", "<Control>0"]),
+            keys("Actual Size", &["1"]),
+            keys("Fullscreen", &["F11"]),
+        ],
+    };
+    Program::new(ID)
+        .name("Frame")
+        .size(960, 680)
+        .min_size(360, 300)
+        .about(about)
+        .shortcuts(vec![shortcuts])
+        .on_arguments(|arguments| {
+            (arguments.iter())
+                .find_map(|argument| folder::path_of(argument))
+                .map(Message::Open)
+                .into_iter()
+                .collect()
+        })
+        .run_on(|sender, display| Frame::new(sender, Some(display.clone())))
+}
+
+#[derive(Clone)]
+pub enum Message {
+    Open(PathBuf),
+    /// Asks which picture to open.
+    Choose,
+    Chosen(Option<PathBuf>),
+    /// The pictures in the folder of the one opened.
+    Listed(PathBuf, Vec<PathBuf>),
+    /// A picture read to show, or why not.
+    Read(PathBuf, Result<Arc<Decoded>, String>),
+    /// A picture read larger, as it is zoomed into.
+    ReadWhole(PathBuf, Result<Arc<Decoded>, String>),
+    Step(isize),
+    First,
+    Last,
+    /// Where the picture's room is on the window.
+    Placed(Placed),
+    Pointed(Option<(f32, f32)>),
+    Scrolled(ScrollDelta),
+    Pinched(Pinch),
+    Dragged(Drag),
+    /// Zooms to actual size, or back to the whole picture.
+    Toggle,
+    ZoomBy(f32),
+    Whole,
+    Actual,
+    Fullscreen(bool),
+    /// The pointer rested this long, as the count of times it moved says.
+    Rested(u64),
+    Tapped,
+    /// The next frame of a moving picture is due, for the picture shown
+    /// as the count of pictures shown says.
+    Tick(u64),
+}
+
+/// A picture read to show: its own size, the size it was read at, and its
+/// frames, each with how long it shows.
+enum Picture {
+    Read {
+        own: (u32, u32),
+        size: (u32, u32),
+        drawing: bool,
+        frames: Vec<(Option<Image>, Duration)>,
+    },
+    Unreadable,
+}
+
+/// The picture shown read larger than to show it whole: as many pixels
+/// on its longest side.
+struct Larger {
+    path: PathBuf,
+    side: u32,
+    image: Option<Image>,
+    reading: Option<Task>,
+}
+
+struct Frame {
+    sender: Sender<Message>,
+    /// What the pictures' images are made on; none under a test's driver.
+    display: Option<Display>,
+    folder: Vec<PathBuf>,
+    at: usize,
+    /// The pictures read, of the one shown and those beside it.
+    pictures: HashMap<PathBuf, Picture>,
+    reading: HashMap<PathBuf, Task>,
+    larger: Option<Larger>,
+    zoom: Zoom,
+    /// The picture follows the fingers or the pointer, not gliding.
+    following: bool,
+    /// How it was zoomed as a pinch began, and where.
+    pinch: Option<(Zoom, (f32, f32))>,
+    /// How it was zoomed as a drag began.
+    drag: Option<Zoom>,
+    /// How far a whole picture is dragged aside.
+    swipe: f32,
+    place: Option<Placed>,
+    pointer: Option<(f32, f32)>,
+    /// The window's scale and whether it is fullscreen, as last described.
+    screen: Cell<f32>,
+    fullscreen: Cell<bool>,
+    /// How many frames of a moving picture were shown, and the count of
+    /// pictures shown, which tells a tick for one left behind.
+    played: usize,
+    shown: u64,
+    ticking: Option<Timer>,
+    choosing: Option<Task>,
+    listing: Option<Task>,
+    /// Whether the toolbar and pointer stepped aside in a fullscreen
+    /// window; how many times the pointer moved, and the wait for it to
+    /// rest.
+    resting: bool,
+    moves: u64,
+    rest: Option<Timer>,
+}
+
+impl Frame {
+    fn new(sender: Sender<Message>, display: Option<Display>) -> Self {
+        Self {
+            sender,
+            display,
+            folder: Vec::new(),
+            at: 0,
+            pictures: HashMap::new(),
+            reading: HashMap::new(),
+            larger: None,
+            zoom: Zoom {
+                scale: 1.0,
+                x: 0.0,
+                y: 0.0,
+            },
+            following: false,
+            pinch: None,
+            drag: None,
+            swipe: 0.0,
+            place: None,
+            pointer: None,
+            screen: Cell::new(1.0),
+            fullscreen: Cell::new(false),
+            played: 0,
+            shown: 0,
+            ticking: None,
+            choosing: None,
+            listing: None,
+            resting: false,
+            moves: 0,
+            rest: None,
+        }
+    }
+
+    /// Brings the toolbar and the pointer back until the pointer rests.
+    fn wake(&mut self) {
+        self.resting = false;
+        self.moves += 1;
+        self.rest = Some(self.sender.after(REST, Message::Rested(self.moves)));
+    }
+
+    fn current(&self) -> Option<&Path> {
+        self.folder.get(self.at).map(PathBuf::as_path)
+    }
+
+    fn room(&self) -> (f32, f32) {
+        self.place
+            .map_or(FIRST_ROOM, |place| (place.width, place.height))
+    }
+
+    /// How the picture shown fits its room, once it is read.
+    fn shown(&self) -> Option<Shown> {
+        let Some(Picture::Read { own, .. }) =
+            self.current().and_then(|path| self.pictures.get(path))
+        else {
+            return None;
+        };
+        Some(Shown {
+            own: (own.0 as f32, own.1 as f32),
+            room: self.room(),
+            screen: self.screen.get(),
+        })
+    }
+
+    fn open(&mut self, path: PathBuf) {
+        let listed = path.clone();
+        self.listing = Some(
+            self.sender
+                .spawn_blocking(move || Message::Listed(listed.clone(), folder::beside(&listed))),
+        );
+        self.folder = vec![path];
+        self.at = 0;
+        self.show();
+    }
+
+    /// Shows the picture at `self.at` whole, reading it and those beside
+    /// it as needed, and lets go of the rest.
+    fn show(&mut self) {
+        self.shown += 1;
+        self.played = 0;
+        self.ticking = None;
+        self.larger = None;
+        self.swipe = 0.0;
+        let kept: Vec<PathBuf> = [self.at.checked_sub(1), Some(self.at), Some(self.at + 1)]
+            .into_iter()
+            .flatten()
+            .filter_map(|at| self.folder.get(at).cloned())
+            .collect();
+        self.pictures.retain(|path, _| kept.contains(path));
+        self.reading.retain(|path, _| kept.contains(path));
+        // The picture shown first, then those beside it.
+        if let Some(path) = self.current().map(Path::to_owned) {
+            self.read(path);
+        }
+        for path in kept {
+            self.read(path);
+        }
+        self.fit();
+        self.tick();
+    }
+
+    fn read(&mut self, path: PathBuf) {
+        if self.pictures.contains_key(&path) || self.reading.contains_key(&path) {
+            return;
+        }
+        let (width, height) = self.room();
+        let screen = self.screen.get();
+        let cover = (
+            (width * screen).ceil() as u32,
+            (height * screen).ceil() as u32,
+        );
+        let read = path.clone();
+        let task = self.sender.spawn(async move {
+            let decoded = decoded::covering(read.clone(), cover).await;
+            Message::Read(
+                read,
+                decoded.map(Arc::new).map_err(|error| error.to_string()),
+            )
+        });
+        self.reading.insert(path, task);
+    }
+
+    fn images(&self, decoded: &Decoded) -> Vec<(Option<Image>, Duration)> {
+        let (width, height) = decoded.size;
+        (decoded.frames.iter())
+            .map(|(pixels, delay)| {
+                let image = self.display.as_ref().and_then(|display| {
+                    display.image_from_pixels(width, height, width * 4, pixels)
+                });
+                (image, *delay)
+            })
+            .collect()
+    }
+
+    fn take_read(&mut self, path: PathBuf, read: Result<Arc<Decoded>, String>) {
+        self.reading.remove(&path);
+        let picture = match read {
+            Ok(decoded) => Picture::Read {
+                own: decoded.own,
+                size: decoded.size,
+                drawing: decoded.drawing,
+                frames: self.images(&decoded),
+            },
+            Err(error) => {
+                tracing::warn!("cannot read {}: {error}", path.display());
+                Picture::Unreadable
+            }
+        };
+        let current = self.current() == Some(path.as_path());
+        self.pictures.insert(path, picture);
+        if current {
+            self.fit();
+            self.tick();
+            self.read_larger();
+        }
+    }
+
+    fn take_larger(&mut self, path: &Path, read: Result<Arc<Decoded>, String>) {
+        let images = match read {
+            Ok(decoded) => self.images(&decoded),
+            Err(error) => {
+                tracing::warn!("cannot read {} larger: {error}", path.display());
+                Vec::new()
+            }
+        };
+        if let Some(larger) = self.larger.as_mut().filter(|larger| larger.path == path) {
+            larger.reading = None;
+            larger.image = images.into_iter().next().and_then(|(image, _)| image);
+        }
+    }
+
+    /// Reads the picture shown again larger where it shows larger than it
+    /// was read: a photo at its own size, a drawing at the size it shows.
+    fn read_larger(&mut self) {
+        let (Some(path), Some(shown)) = (self.current().map(Path::to_owned), self.shown()) else {
+            return;
+        };
+        let Some(Picture::Read {
+            own,
+            size,
+            drawing,
+            frames,
+        }) = self.pictures.get(&path)
+        else {
+            return;
+        };
+        if frames.len() > 1 {
+            return;
+        }
+        let (own, drawing) = (*own, *drawing);
+        let has = (self.larger.as_ref())
+            .filter(|larger| larger.path == path)
+            .map_or(size.0.max(size.1), |larger| larger.side);
+        let wants = shown.drawn_side(self.zoom);
+        if wants <= has as f32 * SHARP_ENOUGH {
+            return;
+        }
+        let side = if drawing {
+            (wants.ceil() as u32).div_ceil(DRAWN_STEP) * DRAWN_STEP
+        } else {
+            own.0.max(own.1)
+        };
+        if side <= has {
+            return;
+        }
+        let read = path.clone();
+        let reading = self.sender.spawn(async move {
+            let decoded = decoded::whole(read.clone(), own, drawing.then_some(side)).await;
+            Message::ReadWhole(
+                read,
+                decoded.map(Arc::new).map_err(|error| error.to_string()),
+            )
+        });
+        let image = (self.larger.take())
+            .filter(|larger| larger.path == path)
+            .and_then(|larger| larger.image);
+        self.larger = Some(Larger {
+            path,
+            side,
+            image,
+            reading: Some(reading),
+        });
+    }
+
+    fn fit(&mut self) {
+        if let Some(shown) = self.shown() {
+            self.zoom = shown.fitted();
+        }
+    }
+
+    /// Shows the next frame of a moving picture after the one shown.
+    fn tick(&mut self) {
+        let Some(Picture::Read { frames, .. }) =
+            self.current().and_then(|path| self.pictures.get(path))
+        else {
+            return;
+        };
+        if frames.len() < 2 {
+            return;
+        }
+        let delay = frames[self.played % frames.len()].1;
+        self.ticking = Some(self.sender.after(delay, Message::Tick(self.shown)));
+    }
+
+    fn step(&mut self, to: usize) {
+        if to < self.folder.len() && to != self.at {
+            self.at = to;
+            self.show();
+        }
+    }
+
+    /// `(x, y)` on the window, from the middle of the picture's room.
+    fn in_room(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        self.place.map_or((0.0, 0.0), |place| {
+            (
+                x - (place.x + place.width / 2.0),
+                y - (place.y + place.height / 2.0),
+            )
+        })
+    }
+
+    fn zoom_to(&mut self, zoom: Zoom) {
+        self.zoom = zoom;
+        self.read_larger();
+    }
+
+    fn scrolled(&mut self, scroll: ScrollDelta) {
+        let Some(shown) = self.shown() else {
+            return;
+        };
+        let at = self.in_room((scroll.x, scroll.y));
+        if scroll.notches {
+            self.following = false;
+            self.zoom_to(shown.zoomed(self.zoom, NOTCH_ZOOM.powf(-scroll.dy), at));
+        } else if scroll.keys.control {
+            self.following = true;
+            self.zoom_to(shown.zoomed(self.zoom, PIXEL_ZOOM.powf(-scroll.dy), at));
+        } else if shown.zoomed_in(self.zoom) {
+            self.following = true;
+            self.zoom = shown.moved(self.zoom, (-scroll.dx, -scroll.dy));
+        }
+    }
+
+    fn pinched(&mut self, pinch: Pinch) {
+        let Some(shown) = self.shown() else {
+            return;
+        };
+        let at = self.in_room((pinch.x, pinch.y));
+        match pinch.phase {
+            Phase::Down => {
+                self.following = true;
+                self.pinch = Some((self.zoom, at));
+            }
+            Phase::Moved => {}
+            Phase::Up | Phase::Cancelled => {
+                self.following = false;
+                self.pinch = None;
+                self.zoom_to(shown.held(self.zoom));
+                return;
+            }
+        }
+        if let Some((from, began)) = self.pinch {
+            let zoomed = shown.zoomed(from, pinch.scale, began);
+            self.zoom = shown.moved(zoomed, (at.0 - began.0, at.1 - began.1));
+        }
+    }
+
+    fn dragged(&mut self, drag: Drag) {
+        let Some(shown) = self.shown() else {
+            return;
+        };
+        match drag.phase {
+            DragPhase::Began => {
+                self.following = true;
+                self.drag = Some(self.zoom);
+            }
+            DragPhase::Moved => {}
+            DragPhase::Ended | DragPhase::Refused => {
+                self.following = false;
+                self.drag = None;
+                let swiped = std::mem::take(&mut self.swipe);
+                if swiped.abs() > TURN {
+                    let to = if swiped < 0.0 {
+                        Some(self.at + 1)
+                    } else {
+                        self.at.checked_sub(1)
+                    };
+                    if let Some(to) = to {
+                        self.step(to);
+                    }
+                }
+                self.read_larger();
+                return;
+            }
+        }
+        let Some(from) = self.drag else {
+            return;
+        };
+        if shown.zoomed_in(from) {
+            self.zoom = shown.moved(from, (drag.dx, drag.dy));
+        } else {
+            self.swipe = drag.dx;
+        }
+    }
+}
+
+impl App for Frame {
+    type Message = Message;
+
+    fn update(&mut self, message: Message) {
+        match message {
+            Message::Open(path) => self.open(path),
+            Message::Choose => {
+                self.choosing = Some(self.sender.spawn(async {
+                    let asked = files::Asked {
+                        title: "Open Picture",
+                        folder: false,
+                        multiple: false,
+                        filters: &[("Pictures", &["image/*"])],
+                    };
+                    match files::open(asked).await {
+                        Ok(chosen) => Message::Chosen(chosen.into_iter().next()),
+                        Err(error) => {
+                            tracing::warn!("cannot ask for a picture: {error}");
+                            Message::Chosen(None)
+                        }
+                    }
+                }));
+            }
+            Message::Chosen(chosen) => {
+                self.choosing = None;
+                if let Some(path) = chosen {
+                    self.open(path);
+                }
+            }
+            Message::Listed(path, folder) => {
+                self.listing = None;
+                if self.current() == Some(path.as_path())
+                    && let Some(at) = folder.iter().position(|listed| *listed == path)
+                {
+                    self.folder = folder;
+                    self.at = at;
+                    for at in [self.at.checked_sub(1), Some(self.at + 1)]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(path) = self.folder.get(at).cloned() {
+                            self.read(path);
+                        }
+                    }
+                }
+            }
+            Message::Read(path, read) => self.take_read(path, read),
+            Message::ReadWhole(path, read) => self.take_larger(&path, read),
+            Message::Step(by) => {
+                if let Some(to) = self.at.checked_add_signed(by) {
+                    self.step(to);
+                }
+            }
+            Message::First => self.step(0),
+            Message::Last => self.step(self.folder.len().saturating_sub(1)),
+            Message::Placed(place) => {
+                let resized = self
+                    .place
+                    .is_none_or(|was| (was.width, was.height) != (place.width, place.height));
+                // Whether it was zoomed in is told by the room it was in.
+                let zoomed_in = self.shown().is_some_and(|was| was.zoomed_in(self.zoom));
+                self.place = Some(place);
+                if resized && let Some(shown) = self.shown() {
+                    self.zoom = if zoomed_in {
+                        shown.held(self.zoom)
+                    } else {
+                        shown.fitted()
+                    };
+                    self.read_larger();
+                }
+            }
+            Message::Pointed(at) => {
+                self.pointer = at;
+                if at.is_some() {
+                    self.wake();
+                }
+            }
+            Message::Scrolled(scroll) => self.scrolled(scroll),
+            Message::Pinched(pinch) => self.pinched(pinch),
+            Message::Dragged(drag) => self.dragged(drag),
+            Message::Toggle => {
+                if let Some(shown) = self.shown() {
+                    self.following = false;
+                    let at = self.pointer.map_or((0.0, 0.0), |at| self.in_room(at));
+                    self.zoom_to(shown.toggled(self.zoom, at));
+                }
+            }
+            Message::ZoomBy(factor) => {
+                if let Some(shown) = self.shown() {
+                    self.following = false;
+                    self.zoom_to(shown.zoomed(self.zoom, factor, (0.0, 0.0)));
+                }
+            }
+            Message::Whole => {
+                self.following = false;
+                self.fit();
+            }
+            Message::Actual => {
+                if let Some(shown) = self.shown() {
+                    self.following = false;
+                    let factor = shown.actual() / self.zoom.scale;
+                    self.zoom_to(shown.zoomed(self.zoom, factor, (0.0, 0.0)));
+                }
+            }
+            Message::Fullscreen(fullscreen) => {
+                self.sender.fullscreen(fullscreen);
+                self.wake();
+            }
+            Message::Rested(moves) => {
+                let on_toolbar = self.pointer.is_some_and(|(_, y)| y < TOOLBAR);
+                self.resting = moves == self.moves && self.fullscreen.get() && !on_toolbar;
+            }
+            Message::Tapped => {
+                if self.resting {
+                    self.wake();
+                } else if self.fullscreen.get() {
+                    self.resting = true;
+                }
+            }
+            Message::Tick(shown) => {
+                if shown == self.shown {
+                    self.played += 1;
+                    self.tick();
+                }
+            }
+        }
+    }
+
+    fn body(&self, cx: &Context) -> Body<Message> {
+        self.screen.set(cx.scale());
+        self.fullscreen.set(cx.fullscreen());
+        let resting = self.resting && cx.fullscreen();
+        let room = overlay([self.content()])
+            .expand()
+            .clip()
+            .on_placed(Message::Placed)
+            .on_pointer(Message::Pointed)
+            .on_scroll(Message::Scrolled)
+            .on_pinch(Message::Pinched)
+            .on_drag(Message::Dragged)
+            .on_double_click(Message::Toggle)
+            .on_double_tap(Message::Toggle)
+            .on_tap(Message::Tapped)
+            .cursor(if resting {
+                Cursor::Hidden
+            } else {
+                Cursor::Default
+            });
+        // Nothing of the window shows beside a picture filling the screen.
+        let room = if cx.fullscreen() {
+            room.background([0.0, 0.0, 0.0, 1.0])
+        } else {
+            room
+        };
+        let mut page = Page::new(room).under_toolbar().toolbar_hidden(resting);
+        if let Some(path) = self.current() {
+            page = page.title(name(path));
+            if self.folder.len() > 1 {
+                page = page.subtitle(format!("{} of {}", self.at + 1, self.folder.len()));
+            }
+        }
+        let fullscreen = cx.fullscreen();
+        let page = page
+            .action(
+                icon_button("go-previous-symbolic", "Previous Picture")
+                    .enabled(self.at > 0)
+                    .on_press(Message::Step(-1)),
+            )
+            .action(
+                icon_button("go-next-symbolic", "Next Picture")
+                    .enabled(self.at + 1 < self.folder.len())
+                    .on_press(Message::Step(1)),
+            )
+            .action(if fullscreen {
+                icon_button("view-restore-symbolic", "Leave Fullscreen")
+                    .on_press(Message::Fullscreen(false))
+            } else {
+                icon_button("view-fullscreen-symbolic", "Fullscreen")
+                    .on_press(Message::Fullscreen(true))
+            })
+            .menu(vec![MenuItem::new("Open…", Message::Choose)]);
+        let body = Body::page(page)
+            .shortcut("<Control>o", Message::Choose)
+            .shortcut("Right", Message::Step(1))
+            .shortcut("Page_Down", Message::Step(1))
+            .shortcut("Left", Message::Step(-1))
+            .shortcut("Page_Up", Message::Step(-1))
+            .shortcut("Home", Message::First)
+            .shortcut("End", Message::Last)
+            .shortcut("plus", Message::ZoomBy(KEY_ZOOM))
+            .shortcut("<Control>plus", Message::ZoomBy(KEY_ZOOM))
+            .shortcut("equal", Message::ZoomBy(KEY_ZOOM))
+            .shortcut("minus", Message::ZoomBy(1.0 / KEY_ZOOM))
+            .shortcut("<Control>minus", Message::ZoomBy(1.0 / KEY_ZOOM))
+            .shortcut("0", Message::Whole)
+            .shortcut("<Control>0", Message::Whole)
+            .shortcut("1", Message::Actual)
+            .shortcut("F11", Message::Fullscreen(!fullscreen));
+        if fullscreen {
+            body.shortcut("Escape", Message::Fullscreen(false))
+        } else {
+            body
+        }
+    }
+}
+
+impl Frame {
+    /// What the picture's room shows: the picture, or what stands for it.
+    fn content(&self) -> View<Message> {
+        let Some(path) = self.current() else {
+            return empty_state("image-x-generic-symbolic", "No Picture Open")
+                .description("Open a picture to see it and the others in its folder")
+                .action("Open…", Message::Choose)
+                .into();
+        };
+        match self.pictures.get(path) {
+            None => spinner().center(),
+            Some(Picture::Unreadable) => {
+                empty_state("image-missing-symbolic", "Picture Cannot Be Opened")
+                    .description(name(path))
+                    .into()
+            }
+            Some(Picture::Read { frames, .. }) => {
+                let larger = (self.larger.as_ref())
+                    .filter(|larger| larger.path == path)
+                    .and_then(|larger| larger.image.as_ref());
+                let frame = larger.or_else(|| frames[self.played % frames.len()].0.as_ref());
+                self.picture(path, frame)
+            }
+        }
+    }
+
+    /// `image` laid out whole in the picture's room and drawn as it is
+    /// zoomed, so that zooming and moving it lays nothing out again.
+    fn picture(&self, path: &Path, image: Option<&Image>) -> View<Message> {
+        let Some(shown) = self.shown() else {
+            return empty();
+        };
+        let fit = shown.fit();
+        let (width, height) = (shown.own.0 * fit, shown.own.1 * fit);
+        let drawn: View<Message> = match image {
+            Some(image) => meridian_toolkit::image(image),
+            None => empty(),
+        };
+        let picture = drawn
+            .min_size(width, height)
+            .max_width(width)
+            .max_height(height)
+            .center()
+            .scale(self.zoom.scale / fit)
+            .offset(self.zoom.x + self.swipe, self.zoom.y)
+            .accessible_name(name(path))
+            .key(path);
+        if self.following {
+            picture
+        } else {
+            picture.animate(Spring::QUICK)
+        }
+    }
+}
+
+fn name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+#[cfg(test)]
+mod tests;

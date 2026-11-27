@@ -1,0 +1,23 @@
+# Frame
+
+A picture viewer built on `meridian-toolkit`.
+
+Frame shows one picture at a time and steps through the others in its
+folder by their names, numbers counted as numbers. A picture is read at
+the size it shows, and read again at its own size only when it is zoomed
+into, so a folder of large photos opens and turns quickly; the pictures on
+either side of the one shown are read ahead. Moving GIF, WebP and PNG
+pictures play. Pictures are decoded by `meridian-picture-loader`, a
+process of its own for each picture that can open no file and connect
+nowhere.
+
+The wheel, a touchpad pinch or two fingers zoom about where they are; a
+drag or a touchpad moves a zoomed picture, and a drag across a whole one
+turns to the next. A double click or a double tap goes between the whole
+picture and its actual size.
+
+Build with `cargo build`. The sources of `meridian-toolkit` and
+`meridian-picture` are expected beside this repository, in `../meridian`,
+with `meridian-picture-loader` built there.
+
+Licensed under the GNU General Public License, version 3 or later.

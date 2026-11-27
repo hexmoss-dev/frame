@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Frame
+Comment=Look at pictures
+Exec=frame %U
+Icon=image-x-generic
+Categories=Graphics;Viewer;
+Keywords=Picture;Photo;Image;Viewer;
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/x-bmp;image/vnd.microsoft.icon;image/x-icon;image/tiff;image/jxl;image/svg+xml;image/svg+xml-compressed;image/avif;image/heic;image/heif;
+StartupNotify=true

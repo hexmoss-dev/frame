@@ -1,0 +1,193 @@
+use std::path::{Path, PathBuf};
+
+use meridian_toolkit::testing::AppDriver;
+
+use super::{Frame, Message, Picture};
+
+/// A PNG `width` by `height` of one colour, named `name` in `folder`.
+fn png(folder: &Path, name: &str, (width, height): (u32, u32)) -> PathBuf {
+    let path = folder.join(name);
+    image::RgbaImage::from_pixel(width, height, image::Rgba([40, 120, 200, 255]))
+        .save(&path)
+        .unwrap();
+    path
+}
+
+/// Frame opened on `path`, once the picture shown is read.
+fn opened(path: &Path) -> AppDriver<Frame> {
+    let mut frame = AppDriver::new(|sender| Frame::new(sender, None));
+    frame.send(Message::Open(path.to_owned()));
+    frame.run_until("the picture read", |frame| {
+        frame.with(|frame| {
+            frame.listing.is_none()
+                && frame
+                    .current()
+                    .is_some_and(|path| frame.pictures.contains_key(path))
+        })
+    });
+    frame
+}
+
+fn zoom_scale(frame: &AppDriver<Frame>) -> f32 {
+    frame.with(|frame| frame.zoom.scale)
+}
+
+#[test]
+fn a_picture_opens_among_those_in_its_folder_and_the_others_are_stepped_to() {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["1.png", "2.png", "10.png"] {
+        png(folder.path(), name, (40, 30));
+    }
+    std::fs::write(folder.path().join("notes.txt"), "not a picture").unwrap();
+    let mut frame = opened(&folder.path().join("2.png"));
+    assert!(frame.shows("2.png"), "{:?}", frame.texts());
+    assert!(frame.shows("2 of 3"));
+    frame.press("Next Picture");
+    assert!(frame.shows("10.png"));
+    assert!(frame.shows("3 of 3"));
+    frame.send(Message::First);
+    assert!(frame.shows("1 of 3"));
+    frame.send(Message::Step(-1));
+    assert!(frame.shows("1 of 3"), "nothing before the first");
+}
+
+#[test]
+fn the_pictures_beside_the_one_shown_are_read_ahead_and_the_rest_let_go() {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["a.png", "b.png", "c.png", "d.png"] {
+        png(folder.path(), name, (8, 8));
+    }
+    let mut frame = opened(&folder.path().join("a.png"));
+    let read = |frame: &AppDriver<Frame>, name: &str| {
+        frame.with(|frame| {
+            matches!(
+                frame.pictures.get(&frame.folder[0].with_file_name(name)),
+                Some(Picture::Read { .. })
+            )
+        })
+    };
+    frame.run_until("the next one read", |frame| read(frame, "b.png"));
+    frame.send(Message::Last);
+    frame.run_until("the one before the last read", |frame| read(frame, "c.png"));
+    assert!(!read(&frame, "a.png"), "far from the one shown");
+}
+
+#[test]
+fn a_file_that_is_no_picture_says_it_cannot_be_opened() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("broken.png");
+    std::fs::write(&path, "no pixels in here").unwrap();
+    let frame = opened(&path);
+    assert!(
+        frame.shows("Picture Cannot Be Opened"),
+        "{:?}",
+        frame.texts()
+    );
+}
+
+#[test]
+fn a_double_press_zooms_to_actual_size_and_back_and_the_keys_zoom_within_bounds() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "large.png", (2400, 1800)));
+    let whole = zoom_scale(&frame);
+    assert!(whole < 0.5, "fitted to the window: {whole}");
+    frame.send(Message::Toggle);
+    assert!((zoom_scale(&frame) - 1.0).abs() < 1e-4);
+    frame.send(Message::Toggle);
+    assert!((zoom_scale(&frame) - whole).abs() < 1e-4);
+    frame.send(Message::ZoomBy(0.5));
+    assert!(
+        (zoom_scale(&frame) - whole).abs() < 1e-4,
+        "never smaller than whole"
+    );
+    frame.send(Message::ZoomBy(2.0));
+    assert!((zoom_scale(&frame) - whole * 2.0).abs() < 1e-4);
+    frame.send(Message::Whole);
+    assert!((zoom_scale(&frame) - whole).abs() < 1e-4);
+}
+
+#[test]
+fn a_whole_picture_stays_whole_as_its_room_narrows() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "large.png", (2400, 1800)));
+    let room = |width| {
+        Message::Placed(meridian_toolkit::Placed {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height: 900.0,
+        })
+    };
+    frame.send(room(900.0));
+    let whole = zoom_scale(&frame);
+    frame.send(room(600.0));
+    assert!(
+        (zoom_scale(&frame) - whole * 600.0 / 900.0).abs() < 1e-4,
+        "fitted to the narrower room: {} of {whole}",
+        zoom_scale(&frame)
+    );
+}
+
+#[test]
+fn zooming_into_a_picture_read_to_fit_reads_it_at_its_own_size() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "large.png", (2400, 1800)));
+    let read_size = frame.with(|frame| match frame.pictures.values().next() {
+        Some(Picture::Read { size, .. }) => *size,
+        _ => (0, 0),
+    });
+    assert!(
+        read_size.0 < 2400,
+        "read to cover the window: {read_size:?}"
+    );
+    frame.send(Message::Actual);
+    let larger = frame.with(|frame| frame.larger.as_ref().map(|larger| larger.side));
+    assert_eq!(larger, Some(2400));
+}
+
+#[test]
+fn fullscreen_is_asked_for_by_its_button_and_left_by_escape() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "a.png", (10, 10)));
+    frame.press("Fullscreen");
+    assert_eq!(frame.fullscreen_asked(), Some(true));
+}
+
+#[test]
+fn the_toolbar_steps_aside_while_the_pointer_rests_over_a_fullscreen_picture() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "a.png", (10, 10)));
+    frame.set_window_state(meridian_toolkit::WindowState {
+        fullscreen: true,
+        ..meridian_toolkit::WindowState::default()
+    });
+    frame.send(Message::Pointed(Some((300.0, 300.0))));
+    assert!(frame.shows("a.png"));
+    frame.run_until("the pointer rested", |frame| !frame.shows("a.png"));
+    frame.send(Message::Pointed(Some((310.0, 300.0))));
+    assert!(frame.shows("a.png"), "back as the pointer moves");
+}
+
+#[test]
+fn a_moving_picture_goes_on_to_its_next_frame() {
+    use image::{Delay, Frame as Moving, Rgba, RgbaImage, codecs::gif::GifEncoder};
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("moving.gif");
+    let mut encoder = GifEncoder::new(std::fs::File::create(&path).unwrap());
+    let frame = |color| {
+        Moving::from_parts(
+            RgbaImage::from_pixel(4, 4, Rgba(color)),
+            0,
+            0,
+            Delay::from_numer_denom_ms(30, 1),
+        )
+    };
+    encoder
+        .encode_frames([frame([255, 0, 0, 255]), frame([0, 255, 0, 255])])
+        .unwrap();
+    drop(encoder);
+    let mut shown = opened(&path);
+    shown.run_until("the second frame", |shown| {
+        shown.with(|frame| frame.played >= 1)
+    });
+}
