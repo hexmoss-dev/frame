@@ -21,6 +21,9 @@ size, its file's dates and, from its EXIF data, when it was taken and the
 camera, lens and exposure it was taken with. The file is read for them
 only while they show.
 
+Delete moves the picture shown to the trash and shows the next one; Undo
+on the note that follows puts it back.
+
 Build with `cargo build`. The sources of `meridian-toolkit` and
 `meridian-picture` are expected beside this repository, in `../meridian`,
 with `meridian-picture-loader` built there.

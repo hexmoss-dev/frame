@@ -37,8 +37,13 @@ pub fn beside(path: &Path) -> Vec<PathBuf> {
     if !pictures.iter().any(|picture| picture == path) {
         pictures.push(path.to_owned());
     }
-    pictures.sort_by(|a, b| natural(&name(a), &name(b)));
+    pictures.sort_by(|a, b| ordered(a, b));
     pictures
+}
+
+/// `a` against `b` as a folder's pictures are ordered.
+pub fn ordered(a: &Path, b: &Path) -> Ordering {
+    natural(&name(a), &name(b))
 }
 
 fn name(path: &Path) -> String {

@@ -252,3 +252,34 @@ fn the_details_tell_the_picture_s_size_and_the_camera_it_was_taken_with() {
     frame.send(Message::Details);
     assert!(!frame.shows("Camera"));
 }
+
+#[test]
+fn a_picture_moved_to_the_trash_gives_way_to_the_next_and_comes_back_on_undo() {
+    let folder = tempfile::tempdir().unwrap();
+    let pictures = folder.path().join("pictures");
+    std::fs::create_dir(&pictures).unwrap();
+    for name in ["a.png", "b.png", "c.png"] {
+        png(&pictures, name, (8, 8));
+    }
+    let path = pictures.join("b.png");
+    let mut frame = opened(&path);
+    // A trash of the test's own, where the trash would have put it.
+    let trash = folder.path().join("Trash");
+    std::fs::create_dir_all(trash.join("files")).unwrap();
+    std::fs::create_dir_all(trash.join("info")).unwrap();
+    let went = trash.join("files/b.png");
+    std::fs::rename(&path, &went).unwrap();
+    std::fs::write(
+        trash.join("info/b.png.trashinfo"),
+        format!("[Trash Info]\nPath={}\n", path.display()),
+    )
+    .unwrap();
+    frame.send(Message::Trashed(path.clone(), Ok(went)));
+    assert!(frame.shows("c.png"), "{:?}", frame.texts());
+    assert!(frame.shows("2 of 2"));
+    assert!(frame.shows("“b.png” moved to Trash"));
+    frame.press("Undo");
+    frame.run_until("the picture back", |frame| frame.shows("b.png"));
+    assert!(frame.shows("2 of 3"));
+    assert!(path.exists());
+}

@@ -15,6 +15,7 @@ use std::{
     time::Duration,
 };
 
+use meridian_files::trash;
 use meridian_toolkit::{files, prelude::*};
 
 use crate::{
@@ -75,6 +76,7 @@ fn main() -> ExitCode {
         title: "Frame".to_owned(),
         shortcuts: vec![
             keys("Open", &["<Control>o"]),
+            keys("Move to Trash", &["Delete"]),
             keys("Next Picture", &["Right", "Page_Down"]),
             keys("Previous Picture", &["Left", "Page_Up"]),
             keys("First Picture", &["Home"]),
@@ -138,6 +140,13 @@ pub enum Message {
     /// Shows or hides the details of the picture shown.
     Details,
     Detailed(PathBuf, Details),
+    /// Moves the picture shown to the trash, and where it went.
+    Trash,
+    Trashed(PathBuf, Result<PathBuf, String>),
+    /// Puts a picture back from where it went in the trash, and where it
+    /// came back to.
+    PutBack(PathBuf),
+    Returned(Result<PathBuf, String>),
 }
 
 /// A picture read to show: its own size, the size it was read at, and its
@@ -323,6 +332,35 @@ impl Frame {
             let details = details::read(&path);
             Message::Detailed(path, details)
         }));
+    }
+
+    /// Lets go of a picture moved to the trash, showing the one after it.
+    fn trashed(&mut self, path: &Path) {
+        let Some(at) = self.folder.iter().position(|listed| listed == path) else {
+            return;
+        };
+        self.folder.remove(at);
+        self.pictures.remove(path);
+        self.reading.remove(path);
+        if at < self.at {
+            self.at -= 1;
+        } else if at == self.at {
+            self.at = self.at.min(self.folder.len().saturating_sub(1));
+            self.show();
+        }
+    }
+
+    /// Shows a picture put back from the trash in its place in the folder.
+    fn returned(&mut self, path: PathBuf) {
+        let same_folder = (self.folder.first()).is_none_or(|first| first.parent() == path.parent());
+        if !same_folder {
+            self.open(path);
+            return;
+        }
+        let at = (self.folder).partition_point(|listed| folder::ordered(listed, &path).is_lt());
+        self.folder.insert(at, path);
+        self.at = at;
+        self.show();
     }
 
     fn read(&mut self, path: PathBuf) {
@@ -705,6 +743,47 @@ impl App for Frame {
                     self.details = Some((path, details));
                 }
             }
+            Message::Trash => {
+                // Told however long it takes, so that the folder never
+                // lists a picture gone to the trash.
+                if let Some(path) = self.current().map(Path::to_owned) {
+                    (self.sender)
+                        .spawn_blocking(move || {
+                            let went = trash::put(&path).map_err(|error| error.to_string());
+                            Message::Trashed(path, went)
+                        })
+                        .detach();
+                }
+            }
+            Message::Trashed(path, went) => match went {
+                Ok(went) => {
+                    self.trashed(&path);
+                    self.sender.toast_action(
+                        format!("“{}” moved to Trash", name(&path)),
+                        "Undo",
+                        Message::PutBack(went),
+                    );
+                }
+                Err(error) => {
+                    tracing::warn!("{error}");
+                    self.sender
+                        .toast(format!("Cannot move “{}” to Trash", name(&path)));
+                }
+            },
+            Message::PutBack(went) => {
+                (self.sender)
+                    .spawn_blocking(move || {
+                        Message::Returned(trash::put_back(&went).map_err(|error| error.to_string()))
+                    })
+                    .detach();
+            }
+            Message::Returned(back) => match back {
+                Ok(path) => self.returned(path),
+                Err(error) => {
+                    tracing::warn!("{error}");
+                    self.sender.toast("Cannot put the picture back");
+                }
+            },
         }
     }
 
@@ -760,9 +839,13 @@ impl App for Frame {
                 icon_button("view-fullscreen-symbolic", "Fullscreen")
                     .on_press(Message::Fullscreen(true))
             })
-            .menu(vec![MenuItem::new("Open…", Message::Choose)]);
+            .menu(vec![
+                MenuItem::new("Open…", Message::Choose),
+                MenuItem::new("Move to Trash", Message::Trash).enabled(self.current().is_some()),
+            ]);
         let body = Body::page(page)
             .shortcut("<Control>o", Message::Choose)
+            .shortcut("Delete", Message::Trash)
             .shortcut("Right", Message::Step(1))
             .shortcut("Page_Down", Message::Step(1))
             .shortcut("Left", Message::Step(-1))
