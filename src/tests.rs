@@ -296,3 +296,80 @@ fn a_picture_is_opened_in_the_app_chosen_for_it() {
         [("org.example.Paint.desktop".to_owned(), uri)]
     );
 }
+
+/// The size the picture shown was read at, as it shows.
+fn own(frame: &AppDriver<Frame>) -> Option<(u32, u32)> {
+    frame.with(
+        |frame| match frame.current().and_then(|path| frame.pictures.get(path)) {
+            Some(Picture::Read { own, .. }) => Some(*own),
+            _ => None,
+        },
+    )
+}
+
+/// The EXIF orientation in the file at `path`.
+fn exif_orientation(path: &Path) -> Option<u32> {
+    let file = std::fs::File::open(path).unwrap();
+    let exif = exif::Reader::new()
+        .read_from_container(&mut std::io::BufReader::new(file))
+        .ok()?;
+    exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?
+        .value
+        .get_uint(0)
+}
+
+#[test]
+fn a_picture_turned_and_mirrored_keeps_its_orientation_in_its_file() {
+    use crate::orientation::Turn;
+    let folder = tempfile::tempdir().unwrap();
+    for path in [
+        png(folder.path(), "drawn.png", (40, 30)),
+        photo(folder.path()),
+    ] {
+        let mut frame = opened(&path);
+        assert_eq!(own(&frame), Some((40, 30)));
+        frame.send(Message::Turn(Turn::Clockwise));
+        frame.run_until("read again turned", |frame| own(frame) == Some((30, 40)));
+        assert_eq!(exif_orientation(&path), Some(6), "{}", path.display());
+        frame.send(Message::Turn(Turn::Horizontally));
+        frame.send(Message::Turn(Turn::Anticlockwise));
+        frame.run_until("both written", |frame| {
+            frame.with(|frame| frame.turning.is_none() && frame.turns.is_empty())
+        });
+        assert_eq!(exif_orientation(&path), Some(4), "{}", path.display());
+        frame.run_until("read again", |frame| own(frame) == Some((40, 30)));
+    }
+    let kept = crate::details::read(&folder.path().join("photo.jpg"));
+    assert_eq!(kept.camera.as_deref(), Some("Canon EOS R6"));
+    assert!(kept.taken.is_some() && kept.exposure.is_some(), "{kept:?}");
+}
+
+#[test]
+fn a_jpeg_without_exif_data_is_given_its_orientation() {
+    use crate::orientation::Turn;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("plain.jpg");
+    image::RgbImage::from_pixel(40, 30, image::Rgb([20, 200, 40]))
+        .save(&path)
+        .unwrap();
+    assert_eq!(exif_orientation(&path), None);
+    let mut frame = opened(&path);
+    frame.send(Message::Turn(Turn::Anticlockwise));
+    frame.run_until("read again turned", |frame| own(frame) == Some((30, 40)));
+    assert_eq!(exif_orientation(&path), Some(8));
+}
+
+#[test]
+fn a_moving_picture_or_one_whose_kind_keeps_no_orientation_is_not_turned() {
+    use crate::orientation::Turn;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("still.gif");
+    image::RgbaImage::from_pixel(40, 30, image::Rgba([20, 200, 40, 255]))
+        .save(&path)
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let mut frame = opened(&path);
+    frame.send(Message::Turn(Turn::Clockwise));
+    assert!(frame.with(|frame| frame.turning.is_none()));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}

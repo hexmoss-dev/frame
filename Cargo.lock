@@ -719,6 +719,7 @@ version = "0.1.0"
 dependencies = [
  "async-io",
  "blocking",
+ "crc32fast",
  "image",
  "kamadak-exif",
  "meridian-desktop",

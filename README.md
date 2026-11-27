@@ -28,6 +28,10 @@ other apps that open pictures of its kind, those chosen for it first.
 Set as Wallpaper hands the picture to the desktop portal, which shows it
 on the desktop.
 
+Rotating or flipping a JPEG, PNG or TIFF picture changes the orientation
+its file's EXIF data gives it, which viewers apply as they show it, so no
+pixel of it is encoded again.
+
 Build with `cargo build`. The sources of `meridian-toolkit` and
 `meridian-picture` are expected beside this repository, in `../meridian`,
 with `meridian-picture-loader` built there.

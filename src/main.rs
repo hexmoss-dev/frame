@@ -5,6 +5,7 @@ mod decoded;
 mod details;
 mod folder;
 mod openers;
+mod orientation;
 mod zoom;
 
 use std::{
@@ -23,6 +24,7 @@ use crate::{
     decoded::Decoded,
     details::Details,
     openers::{Catalog, Opener},
+    orientation::Turn,
     zoom::{Shown, Zoom},
 };
 
@@ -79,6 +81,8 @@ fn main() -> ExitCode {
         shortcuts: vec![
             keys("Open", &["<Control>o"]),
             keys("Copy", &["<Control>c"]),
+            keys("Rotate Right", &["<Control>r"]),
+            keys("Rotate Left", &["<Control><Shift>r"]),
             keys("Move to Trash", &["Delete"]),
             keys("Next Picture", &["Right", "Page_Down"]),
             keys("Previous Picture", &["Left", "Page_Up"]),
@@ -159,6 +163,10 @@ pub enum Message {
     /// Shows the picture shown as the wallpaper, and whether it was.
     SetWallpaper,
     WallpaperSet(PathBuf, Result<bool, String>),
+    /// Turns or mirrors the picture shown, kept in its file, and whether
+    /// it was.
+    Turn(Turn),
+    Turned(PathBuf, Result<(), String>),
 }
 
 /// A picture read to show: its own size, the size it was read at, and its
@@ -230,6 +238,10 @@ struct Frame {
     cataloguing: Option<Task>,
     openers: Vec<Opener>,
     wallpapering: Option<Task>,
+    /// The picture whose turn is being written, and the turns waiting for
+    /// it, each written once the one before is.
+    turning: Option<PathBuf>,
+    turns: std::collections::VecDeque<(PathBuf, Turn)>,
 }
 
 impl Frame {
@@ -271,6 +283,8 @@ impl Frame {
             cataloguing: Some(cataloguing),
             openers: Vec::new(),
             wallpapering: None,
+            turning: None,
+            turns: std::collections::VecDeque::new(),
         }
     }
 
@@ -395,10 +409,71 @@ impl Frame {
         self.show();
     }
 
+    /// Whether the picture shown can be turned: a still picture, not a
+    /// drawing, in a file that keeps its orientation.
+    fn turnable(&self) -> bool {
+        let Some(path) = self.current() else {
+            return false;
+        };
+        let still = matches!(
+            self.pictures.get(path),
+            Some(Picture::Read { drawing: false, frames, .. }) if frames.len() == 1
+        );
+        still && orientation::keeps_orientation(path)
+    }
+
+    /// Writes the next turn waiting, unless one is being written.
+    fn write_turn(&mut self) {
+        if self.turning.is_some() {
+            return;
+        }
+        let Some((path, turn)) = self.turns.pop_front() else {
+            return;
+        };
+        self.turning = Some(path.clone());
+        // Told however long it takes, so that the next turn starts from
+        // what this one wrote.
+        (self.sender)
+            .spawn_blocking(move || {
+                let turned = orientation::turn(&path, turn).map_err(|error| error.to_string());
+                Message::Turned(path, turned)
+            })
+            .detach();
+    }
+
+    /// Lets go of what was read of the picture at `path`, which changed,
+    /// and reads it again where it is shown.
+    fn changed(&mut self, path: &Path) {
+        self.reading.remove(path);
+        if self
+            .larger
+            .as_ref()
+            .is_some_and(|larger| larger.path == path)
+        {
+            self.larger = None;
+        }
+        if self.details.as_ref().is_some_and(|(read, _)| read == path) {
+            self.details = None;
+        }
+        if self.current() == Some(path) {
+            // What shows stays until the picture is read again.
+            self.read_anyway(path.to_owned());
+            self.read_details();
+        } else {
+            self.pictures.remove(path);
+        }
+    }
+
     fn read(&mut self, path: PathBuf) {
         if self.pictures.contains_key(&path) || self.reading.contains_key(&path) {
             return;
         }
+        self.read_anyway(path);
+    }
+
+    /// Reads the picture at `path` to cover its room, whether or not it
+    /// was read before.
+    fn read_anyway(&mut self, path: PathBuf) {
         let (width, height) = self.room();
         let screen = self.screen.get();
         let cover = (
@@ -846,6 +921,27 @@ impl App for Frame {
                     }
                 }
             }
+            Message::Turn(turn) => {
+                if self.turnable()
+                    && let Some(path) = self.current().map(Path::to_owned)
+                {
+                    self.turns.push_back((path, turn));
+                    self.write_turn();
+                }
+            }
+            Message::Turned(path, turned) => {
+                self.turning = None;
+                match turned {
+                    Ok(()) => self.changed(&path),
+                    Err(error) => {
+                        tracing::warn!("cannot turn {}: {error}", path.display());
+                        self.turns.retain(|(waiting, _)| *waiting != path);
+                        self.sender
+                            .toast(format!("Cannot rotate “{}”", name(&path)));
+                    }
+                }
+                self.write_turn();
+            }
             Message::Returned(back) => match back {
                 Ok(path) => self.returned(path),
                 Err(error) => {
@@ -912,6 +1008,8 @@ impl App for Frame {
         let body = Body::page(page)
             .shortcut("<Control>o", Message::Choose)
             .shortcut("<Control>c", Message::Copy)
+            .shortcut("<Control>r", Message::Turn(Turn::Clockwise))
+            .shortcut("<Control><Shift>r", Message::Turn(Turn::Anticlockwise))
             .shortcut("Delete", Message::Trash)
             .shortcut("Right", Message::Step(1))
             .shortcut("Page_Down", Message::Step(1))
@@ -953,7 +1051,12 @@ impl Frame {
                 .collect();
             items.push(MenuItem::submenu("Open With", [apps]));
         }
+        let turnable = self.turnable();
         items.extend([
+            MenuItem::new("Rotate Left", Message::Turn(Turn::Anticlockwise)).enabled(turnable),
+            MenuItem::new("Rotate Right", Message::Turn(Turn::Clockwise)).enabled(turnable),
+            MenuItem::new("Flip Horizontally", Message::Turn(Turn::Horizontally)).enabled(turnable),
+            MenuItem::new("Flip Vertically", Message::Turn(Turn::Vertically)).enabled(turnable),
             MenuItem::new("Copy", Message::Copy).enabled(shown),
             MenuItem::new("Set as Wallpaper", Message::SetWallpaper).enabled(shown),
             MenuItem::new("Move to Trash", Message::Trash).enabled(shown),
