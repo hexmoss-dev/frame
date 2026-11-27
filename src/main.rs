@@ -17,7 +17,7 @@ use std::{
 };
 
 use meridian_files::trash;
-use meridian_toolkit::{files, prelude::*};
+use meridian_toolkit::{files, prelude::*, wallpaper};
 
 use crate::{
     decoded::Decoded,
@@ -156,6 +156,9 @@ pub enum Message {
     Catalogued(Arc<Catalog>),
     /// Opens the picture shown in the app of this id.
     OpenWith(String),
+    /// Shows the picture shown as the wallpaper, and whether it was.
+    SetWallpaper,
+    WallpaperSet(PathBuf, Result<bool, String>),
 }
 
 /// A picture read to show: its own size, the size it was read at, and its
@@ -226,6 +229,7 @@ struct Frame {
     catalog: Option<Arc<Catalog>>,
     cataloguing: Option<Task>,
     openers: Vec<Opener>,
+    wallpapering: Option<Task>,
 }
 
 impl Frame {
@@ -266,6 +270,7 @@ impl Frame {
             catalog: None,
             cataloguing: Some(cataloguing),
             openers: Vec::new(),
+            wallpapering: None,
         }
     }
 
@@ -821,6 +826,26 @@ impl App for Frame {
                     self.sender.open_in(app_id, uri);
                 }
             }
+            Message::SetWallpaper => {
+                if let Some(path) = self.current().map(Path::to_owned) {
+                    self.wallpapering = Some(self.sender.spawn(async move {
+                        let set = wallpaper::set(&path).await;
+                        Message::WallpaperSet(path, set.map_err(|error| error.to_string()))
+                    }));
+                }
+            }
+            Message::WallpaperSet(path, set) => {
+                self.wallpapering = None;
+                match set {
+                    Ok(true) => self.sender.toast("Set as wallpaper"),
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!("cannot set {} as the wallpaper: {error}", path.display());
+                        self.sender
+                            .toast(format!("Cannot set “{}” as the wallpaper", name(&path)));
+                    }
+                }
+            }
             Message::Returned(back) => match back {
                 Ok(path) => self.returned(path),
                 Err(error) => {
@@ -930,6 +955,7 @@ impl Frame {
         }
         items.extend([
             MenuItem::new("Copy", Message::Copy).enabled(shown),
+            MenuItem::new("Set as Wallpaper", Message::SetWallpaper).enabled(shown),
             MenuItem::new("Move to Trash", Message::Trash).enabled(shown),
         ]);
         items
