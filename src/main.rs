@@ -76,6 +76,7 @@ fn main() -> ExitCode {
         title: "Frame".to_owned(),
         shortcuts: vec![
             keys("Open", &["<Control>o"]),
+            keys("Copy", &["<Control>c"]),
             keys("Move to Trash", &["Delete"]),
             keys("Next Picture", &["Right", "Page_Down"]),
             keys("Previous Picture", &["Left", "Page_Up"]),
@@ -140,6 +141,8 @@ pub enum Message {
     /// Shows or hides the details of the picture shown.
     Details,
     Detailed(PathBuf, Details),
+    /// Puts the file of the picture shown on the clipboard.
+    Copy,
     /// Moves the picture shown to the trash, and where it went.
     Trash,
     Trashed(PathBuf, Result<PathBuf, String>),
@@ -743,6 +746,12 @@ impl App for Frame {
                     self.details = Some((path, details));
                 }
             }
+            Message::Copy => {
+                if let (Some(path), Some(display)) = (self.current(), &self.display) {
+                    let uri = meridian_desktop::exec::uri_of_path(path);
+                    display.copy_files(vec![uri], false);
+                }
+            }
             Message::Trash => {
                 // Told however long it takes, so that the folder never
                 // lists a picture gone to the trash.
@@ -841,10 +850,12 @@ impl App for Frame {
             })
             .menu(vec![
                 MenuItem::new("Open…", Message::Choose),
+                MenuItem::new("Copy", Message::Copy).enabled(self.current().is_some()),
                 MenuItem::new("Move to Trash", Message::Trash).enabled(self.current().is_some()),
             ]);
         let body = Body::page(page)
             .shortcut("<Control>o", Message::Choose)
+            .shortcut("<Control>c", Message::Copy)
             .shortcut("Delete", Message::Trash)
             .shortcut("Right", Message::Step(1))
             .shortcut("Page_Down", Message::Step(1))

@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 blocking = "1.6"
 kamadak-exif = "0.6"
+meridian-desktop = { path = "../meridian/crates/meridian-desktop" }
 meridian-files = { path = "../meridian/crates/meridian-files" }
 meridian-picture = { path = "../meridian/crates/meridian-picture" }
 meridian-time = { path = "../meridian/crates/meridian-time" }
