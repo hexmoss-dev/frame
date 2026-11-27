@@ -388,3 +388,27 @@ fn the_first_picture_among_files_dropped_on_the_window_is_opened() {
     });
     assert!(frame.shows("dropped.png"), "{:?}", frame.texts());
 }
+
+#[test]
+fn a_folder_dropped_on_the_window_opens_its_first_picture_among_the_others() {
+    let folder = tempfile::tempdir().unwrap();
+    let album = folder.path().join("album");
+    std::fs::create_dir(&album).unwrap();
+    for name in ["b.png", "a10.png", "a9.png"] {
+        png(&album, name, (8, 8));
+    }
+    std::fs::create_dir(folder.path().join("empty")).unwrap();
+    let mut frame = AppDriver::new(|sender| Frame::new(sender, None));
+    let uri = |name: &str| meridian_desktop::exec::uri_of_path(&folder.path().join(name));
+    frame.drop_files("Picture", &[&uri("empty")]);
+    frame.run_until("the empty folder listed", |frame| {
+        frame.with(|frame| frame.listing.is_none())
+    });
+    assert!(frame.shows("No Picture Open"));
+    frame.drop_files("Picture", &[&uri("album")]);
+    frame.run_until("the folder's first picture read", |frame| {
+        frame.with(|frame| frame.listing.is_none() && !frame.pictures.is_empty())
+    });
+    assert!(frame.shows("a9.png"), "{:?}", frame.texts());
+    assert!(frame.shows("1 of 3"));
+}

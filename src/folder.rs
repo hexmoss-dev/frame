@@ -23,9 +23,19 @@ pub fn is_picture(path: &Path) -> bool {
 /// The pictures beside the one at `path`, itself among them, in order;
 /// none past it when its folder cannot be read.
 pub fn beside(path: &Path) -> Vec<PathBuf> {
-    let folder = path.parent().unwrap_or(Path::new("."));
+    let mut pictures = within(path.parent().unwrap_or(Path::new(".")));
+    if !pictures.iter().any(|picture| picture == path) {
+        pictures.push(path.to_owned());
+        pictures.sort_by(|a, b| ordered(a, b));
+    }
+    pictures
+}
+
+/// The pictures in `folder`, in order; none when it cannot be read or is
+/// no folder.
+pub fn within(folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
-        return vec![path.to_owned()];
+        return Vec::new();
     };
     let mut pictures: Vec<PathBuf> = entries
         .filter_map(Result::ok)
@@ -34,9 +44,6 @@ pub fn beside(path: &Path) -> Vec<PathBuf> {
         .map(|entry| entry.path())
         .filter(|path| is_picture(path))
         .collect();
-    if !pictures.iter().any(|picture| picture == path) {
-        pictures.push(path.to_owned());
-    }
     pictures.sort_by(|a, b| ordered(a, b));
     pictures
 }

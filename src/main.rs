@@ -114,6 +114,10 @@ fn main() -> ExitCode {
 #[derive(Clone)]
 pub enum Message {
     Open(PathBuf),
+    /// Opens the first picture in a folder, among the others in it.
+    OpenFolder(PathBuf),
+    /// The pictures in a folder asked to be opened.
+    Within(PathBuf, Vec<PathBuf>),
     /// Asks which picture to open.
     Choose,
     Chosen(Option<PathBuf>),
@@ -721,6 +725,23 @@ impl App for Frame {
     fn update(&mut self, message: Message) {
         match message {
             Message::Open(path) => self.open(path),
+            Message::OpenFolder(folder) => {
+                self.listing = Some(self.sender.spawn_blocking(move || {
+                    let pictures = folder::within(&folder);
+                    Message::Within(folder, pictures)
+                }));
+            }
+            Message::Within(folder, pictures) => {
+                self.listing = None;
+                if pictures.is_empty() {
+                    self.sender
+                        .toast(format!("No pictures in “{}”", name(&folder)));
+                } else {
+                    self.folder = pictures;
+                    self.at = 0;
+                    self.show();
+                }
+            }
             Message::Choose => {
                 self.choosing = Some(self.sender.spawn(async {
                     let asked = files::Asked {
@@ -1177,18 +1198,21 @@ fn divider() -> View<Message> {
 }
 
 /// What files carried over the picture's room make of it: the pointer
-/// still there under the drag, and the first picture let go of opened.
+/// still there under the drag, and the first picture let go of opened,
+/// else the first picture in the first other file, as a folder.
 fn dropped(carry: DropEvent) -> Option<Message> {
     match carry.phase {
         DropPhase::Over => {
             (carry.carried == DragData::Files).then_some(Message::Pointed(Some((carry.x, carry.y))))
         }
         DropPhase::Left => Some(Message::Pointed(None)),
-        DropPhase::Dropped(DropData::Files(uris)) => uris
-            .iter()
-            .filter_map(|uri| folder::path_of(uri))
-            .find(|path| folder::is_picture(path))
-            .map(Message::Open),
+        DropPhase::Dropped(DropData::Files(uris)) => {
+            let paths: Vec<PathBuf> = uris.iter().filter_map(|uri| folder::path_of(uri)).collect();
+            match paths.iter().find(|path| folder::is_picture(path)) {
+                Some(picture) => Some(Message::Open(picture.clone())),
+                None => paths.into_iter().next().map(Message::OpenFolder),
+            }
+        }
         DropPhase::Dropped(_) => None,
     }
 }
