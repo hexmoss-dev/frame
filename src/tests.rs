@@ -4,7 +4,7 @@ use meridian_toolkit::testing::AppDriver;
 
 use super::{Frame, Message, Picture};
 
-/// A PNG `width` by `height` of one colour, named `name` in `folder`.
+/// A PNG `width` by `height` of one color, named `name` in `folder`.
 fn png(folder: &Path, name: &str, (width, height): (u32, u32)) -> PathBuf {
     let path = folder.join(name);
     image::RgbaImage::from_pixel(width, height, image::Rgba([40, 120, 200, 255]))
@@ -192,7 +192,7 @@ fn a_moving_picture_goes_on_to_its_next_frame() {
     });
 }
 
-/// A JPEG of one colour whose EXIF data names the camera it was taken
+/// A JPEG of one color whose EXIF data names the camera it was taken
 /// with.
 fn photo(folder: &Path) -> PathBuf {
     use exif::{Field, In, Rational, Tag, Value, experimental::Writer};
@@ -432,4 +432,29 @@ fn a_folder_dropped_on_the_window_opens_its_first_picture_among_the_others() {
     });
     assert!(frame.shows("a9.png"), "{:?}", frame.texts());
     assert!(frame.shows("1 of 3"));
+}
+
+#[test]
+fn empty_state_hides_picture_controls_and_scopes_shortcuts_and_menu() {
+    let mut empty_frame = AppDriver::new(|sender| Frame::new(sender, None));
+    assert!(empty_frame.shows("Open a picture to see it and the others in its folder."));
+    assert!(!empty_frame.shows("Fullscreen"));
+    assert!(!empty_frame.shows("Next Picture"));
+    empty_frame.press("Window Menu");
+    assert!(empty_frame.shows("Open…"));
+    assert!(!empty_frame.shows("Move to Trash"));
+    empty_frame.press("Keyboard Shortcuts");
+    assert!(empty_frame.shows("Open"));
+    assert!(!empty_frame.shows("Move to Trash"));
+    assert!(!empty_frame.shows("Next Picture"));
+
+    let folder = tempfile::tempdir().unwrap();
+    let mut shown = opened(&png(folder.path(), "pic.png", (40, 30)));
+    assert_eq!(shown.window_title(), Some("pic.png - Frame"));
+    shown.press("Window Menu");
+    assert!(shown.shows("Move to Trash"));
+    shown.press("Keyboard Shortcuts");
+    assert!(shown.shows("Move to Trash"));
+    assert!(shown.shows("Next Picture"));
+    assert!(shown.shows("Rotate Right"));
 }

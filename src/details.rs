@@ -145,9 +145,31 @@ pub fn size(bytes: u64) -> String {
     format!("{} {}", trimmed(value), UNITS[unit])
 }
 
+/// `path` with `home` abbreviated to `~` when `path` lies inside it.
+pub fn abbreviate_home(path: &Path, home: Option<&Path>) -> String {
+    if let Some(home) = home
+        && let Ok(rest) = path.strip_prefix(home)
+    {
+        return if rest.as_os_str().is_empty() {
+            "~".to_owned()
+        } else {
+            format!("~/{}", rest.display())
+        };
+    }
+    path.display().to_string()
+}
+
+/// `path` with `$HOME` abbreviated to `~` when it lies inside the home folder.
+pub fn folder_display(path: &Path) -> String {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    abbreviate_home(path, home.as_deref())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{camera, exif_time, size};
+    use std::path::Path;
+
+    use super::{abbreviate_home, camera, exif_time, size};
 
     #[test]
     fn a_camera_named_by_its_model_alone_is_not_named_twice() {
@@ -175,5 +197,23 @@ mod tests {
         assert_eq!(size(999), "999 bytes");
         assert_eq!(size(2_450_000), "2.5 MB");
         assert_eq!(size(3_000_000_000), "3 GB");
+    }
+
+    #[test]
+    fn home_folder_paths_abbreviate_to_tilde() {
+        let home = Some(Path::new("/home/alex"));
+        assert_eq!(abbreviate_home(Path::new("/home/alex"), home), "~");
+        assert_eq!(
+            abbreviate_home(Path::new("/home/alex/Pictures/sample"), home),
+            "~/Pictures/sample"
+        );
+        assert_eq!(
+            abbreviate_home(Path::new("/tmp/pictures"), home),
+            "/tmp/pictures"
+        );
+        assert_eq!(
+            abbreviate_home(Path::new("/home/alex/Pictures"), None),
+            "/home/alex/Pictures"
+        );
     }
 }

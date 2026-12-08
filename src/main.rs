@@ -18,7 +18,7 @@ use std::{
 };
 
 use meridian_files::trash;
-use meridian_toolkit::{files, prelude::*, wallpaper};
+use meridian_toolkit::{files, paint, prelude::*, wallpaper};
 
 use crate::{
     decoded::Decoded,
@@ -70,37 +70,11 @@ fn main() -> ExitCode {
         license: env!("CARGO_PKG_LICENSE").to_owned(),
         ..About::default()
     };
-    let keys = |name: &str, keys: &[&str]| {
-        (
-            name.to_owned(),
-            keys.iter().map(|key| (*key).to_owned()).collect(),
-        )
-    };
-    let shortcuts = ShortcutSection {
-        title: "Frame".to_owned(),
-        shortcuts: vec![
-            keys("Open", &["<Control>o"]),
-            keys("Copy", &["<Control>c"]),
-            keys("Rotate Right", &["<Control>r"]),
-            keys("Rotate Left", &["<Control><Shift>r"]),
-            keys("Move to Trash", &["Delete"]),
-            keys("Next Picture", &["Right", "Page_Down"]),
-            keys("Previous Picture", &["Left", "Page_Up"]),
-            keys("First Picture", &["Home"]),
-            keys("Last Picture", &["End"]),
-            keys("Zoom In", &["plus", "<Control>plus"]),
-            keys("Zoom Out", &["minus", "<Control>minus"]),
-            keys("Whole Picture", &["0", "<Control>0"]),
-            keys("Actual Size", &["1"]),
-            keys("Fullscreen", &["F11"]),
-        ],
-    };
     Program::new(ID)
         .name("Frame")
         .size(960, 680)
         .min_size(360, 300)
         .about(about)
-        .shortcuts(vec![shortcuts])
         .on_arguments(|arguments| {
             (arguments.iter())
                 .find_map(|argument| folder::path_of(argument))
@@ -120,7 +94,7 @@ pub enum Message {
     Within(PathBuf, Vec<PathBuf>),
     /// Asks which picture to open.
     Choose,
-    Chosen(Option<PathBuf>),
+    Chosen(Result<Option<PathBuf>, String>),
     /// The pictures in the folder of the one opened.
     Listed(PathBuf, Vec<PathBuf>),
     /// A picture read to show, or why not.
@@ -751,18 +725,22 @@ impl App for Frame {
                         filters: &[("Pictures", &["image/*"])],
                     };
                     match files::open(asked).await {
-                        Ok(chosen) => Message::Chosen(chosen.into_iter().next()),
+                        Ok(chosen) => Message::Chosen(Ok(chosen.into_iter().next())),
                         Err(error) => {
                             tracing::warn!("cannot ask for a picture: {error}");
-                            Message::Chosen(None)
+                            Message::Chosen(Err(error.to_string()))
                         }
                     }
                 }));
             }
             Message::Chosen(chosen) => {
                 self.choosing = None;
-                if let Some(path) = chosen {
-                    self.open(path);
+                match chosen {
+                    Ok(Some(path)) => self.open(path),
+                    Ok(None) => {}
+                    Err(error) => self
+                        .sender
+                        .toast(format!("Cannot choose a picture: {error}")),
                 }
             }
             Message::Listed(path, folder) => {
@@ -875,6 +853,7 @@ impl App for Frame {
                 if let (Some(path), Some(display)) = (self.current(), &self.display) {
                     let uri = meridian_desktop::exec::uri_of_path(path);
                     display.copy_files(vec![uri], false);
+                    self.sender.toast("Picture copied");
                 }
             }
             Message::Trash => {
@@ -976,60 +955,16 @@ impl App for Frame {
     fn body(&self, cx: &Context) -> Body<Message> {
         self.screen.set(cx.scale());
         self.fullscreen.set(cx.fullscreen());
-        let resting = self.resting && cx.fullscreen();
-        let room = overlay([self.content()])
-            .expand()
-            .clip()
-            .on_placed(Message::Placed)
-            .on_pointer(Message::Pointed)
-            .on_scroll(Message::Scrolled)
-            .on_pinch(Message::Pinched)
-            .on_drag(Message::Dragged)
-            .on_double_click(Message::Toggle)
-            .on_double_tap(Message::Toggle)
-            .on_tap(Message::Tapped)
-            .on_drop(dropped)
-            .role(Role::Group)
-            .accessible_name("Picture")
-            .cursor(if resting {
-                Cursor::Hidden
-            } else {
-                Cursor::Default
-            });
-        // Nothing of the window shows beside a picture filling the screen.
-        let room = if cx.fullscreen() {
-            room.background([0.0, 0.0, 0.0, 1.0])
-        } else {
-            room
-        };
-        let mut page = Page::new(room).under_toolbar().toolbar_hidden(resting);
-        if let Some(path) = self.current() {
-            page = page.title(name(path));
-            if self.folder.len() > 1 {
-                page = page.subtitle(format!("{} of {}", self.at + 1, self.folder.len()));
-            }
-        }
         let fullscreen = cx.fullscreen();
-        let page = page
-            .action(
-                icon_button("go-previous-symbolic", "Previous Picture")
-                    .enabled(self.at > 0)
-                    .on_press(Message::Step(-1)),
-            )
-            .action(
-                icon_button("go-next-symbolic", "Next Picture")
-                    .enabled(self.at + 1 < self.folder.len())
-                    .on_press(Message::Step(1)),
-            )
-            .action(if fullscreen {
-                icon_button("view-restore-symbolic", "Leave Fullscreen")
-                    .on_press(Message::Fullscreen(false))
-            } else {
-                icon_button("view-fullscreen-symbolic", "Fullscreen")
-                    .on_press(Message::Fullscreen(true))
-            })
-            .menu(self.menu());
-        let body = Body::page(page)
+        let resting = self.resting && fullscreen;
+        let window_title = self.current().map_or_else(
+            || "Frame".to_owned(),
+            |path| format!("{} - Frame", name(path)),
+        );
+        let body = Body::page(self.page(cx, resting))
+            .window_title(window_title)
+            .menu(self.menu())
+            .shortcuts(self.shortcuts())
             .shortcut("<Control>o", Message::Choose)
             .shortcut("<Control>c", Message::Copy)
             .shortcut("<Control>r", Message::Turn(Turn::Clockwise))
@@ -1065,34 +1000,140 @@ impl App for Frame {
 }
 
 impl Frame {
-    /// The window menu's own items.
-    fn menu(&self) -> Vec<MenuItem<Message>> {
-        let shown = self.current().is_some();
-        let mut items = vec![MenuItem::new("Open…", Message::Choose)];
+    fn picture_room(&self, fullscreen: bool, resting: bool) -> View<Message> {
+        let room = overlay([self.content()])
+            .expand()
+            .clip()
+            .drop_background(paint::ACCENT_SOFT)
+            .drop_border(2.0, paint::ACCENT)
+            .on_placed(Message::Placed)
+            .on_pointer(Message::Pointed)
+            .on_scroll(Message::Scrolled)
+            .on_pinch(Message::Pinched)
+            .on_drag(Message::Dragged)
+            .on_double_click(Message::Toggle)
+            .on_double_tap(Message::Toggle)
+            .on_tap(Message::Tapped)
+            .on_drop(dropped)
+            .role(Role::Group)
+            .accessible_name("Picture")
+            .cursor(if resting {
+                Cursor::Hidden
+            } else {
+                Cursor::Default
+            });
+        // Nothing of the window shows beside a picture filling the screen.
+        if fullscreen {
+            room.background([0.0, 0.0, 0.0, 1.0]).into()
+        } else {
+            room.into()
+        }
+    }
+
+    fn page(&self, cx: &Context, resting: bool) -> Page<Message> {
+        let fullscreen = cx.fullscreen();
+        let mut page = Page::new(self.picture_room(fullscreen, resting))
+            .under_toolbar()
+            .toolbar_hidden(resting);
+        if let Some(path) = self.current() {
+            page = page.title(name(path));
+            if self.folder.len() > 1 {
+                page = page.subtitle(format!("{} of {}", self.at + 1, self.folder.len()));
+            }
+        }
+        if self.current().is_some() || fullscreen {
+            page = page
+                .action(
+                    icon_button("go-previous-symbolic", "Previous Picture")
+                        .enabled(self.at > 0)
+                        .on_press(Message::Step(-1)),
+                )
+                .action(
+                    icon_button("go-next-symbolic", "Next Picture")
+                        .enabled(self.at + 1 < self.folder.len())
+                        .on_press(Message::Step(1)),
+                )
+                .action(if fullscreen {
+                    icon_button("view-restore-symbolic", "Leave Fullscreen")
+                        .on_press(Message::Fullscreen(false))
+                } else {
+                    icon_button("view-fullscreen-symbolic", "Fullscreen")
+                        .on_press(Message::Fullscreen(true))
+                });
+        }
+        page
+    }
+
+    fn shortcuts(&self) -> Vec<ShortcutSection> {
+        let keys = |label: &str, bindings: &[&str]| {
+            (
+                label.to_owned(),
+                bindings.iter().map(|key| (*key).to_owned()).collect(),
+            )
+        };
+        let mut items = vec![keys("Open", &["<Control>o"])];
+        if self.current().is_some() {
+            items.push(keys("Copy", &["<Control>c"]));
+            if self.turnable() {
+                items.push(keys("Rotate Right", &["<Control>r"]));
+                items.push(keys("Rotate Left", &["<Control><Shift>r"]));
+            }
+            items.extend([
+                keys("Move to Trash", &["Delete"]),
+                keys("Next Picture", &["Right", "Page_Down"]),
+                keys("Previous Picture", &["Left", "Page_Up"]),
+                keys("First Picture", &["Home"]),
+                keys("Last Picture", &["End"]),
+                keys("Zoom In", &["plus", "<Control>plus"]),
+                keys("Zoom Out", &["minus", "<Control>minus"]),
+                keys("Whole Picture", &["0", "<Control>0"]),
+                keys("Actual Size", &["1"]),
+                keys("Fullscreen", &["F11"]),
+            ]);
+        }
+        vec![ShortcutSection {
+            title: "Frame".to_owned(),
+            shortcuts: items,
+        }]
+    }
+
+    /// The window menu's own sections.
+    fn menu(&self) -> Vec<Vec<MenuItem<Message>>> {
+        let mut file_section = vec![MenuItem::new("Open…", Message::Choose)];
+        if self.current().is_none() {
+            return vec![file_section];
+        }
         if !self.openers.is_empty() {
             let apps = (self.openers.iter())
                 .map(|app| MenuItem::new(app.name.clone(), Message::OpenWith(app.id.clone())))
                 .collect();
-            items.push(MenuItem::submenu("Open With", [apps]));
+            file_section.push(MenuItem::submenu("Open With", [apps]));
         }
         let turnable = self.turnable();
-        items.extend([
+        let transform_section = vec![
             MenuItem::new("Rotate Left", Message::Turn(Turn::Anticlockwise)).enabled(turnable),
             MenuItem::new("Rotate Right", Message::Turn(Turn::Clockwise)).enabled(turnable),
             MenuItem::new("Flip Horizontally", Message::Turn(Turn::Horizontally)).enabled(turnable),
             MenuItem::new("Flip Vertically", Message::Turn(Turn::Vertically)).enabled(turnable),
-            MenuItem::new("Copy", Message::Copy).enabled(shown),
-            MenuItem::new("Set as Wallpaper", Message::SetWallpaper).enabled(shown),
-            MenuItem::new("Move to Trash", Message::Trash).enabled(shown),
-        ]);
-        items
+        ];
+        let share_section = vec![
+            MenuItem::new("Copy", Message::Copy),
+            MenuItem::new("Set as Wallpaper", Message::SetWallpaper),
+        ];
+        let trash_section = vec![MenuItem::new("Move to Trash", Message::Trash).destructive()];
+        vec![
+            file_section,
+            transform_section,
+            share_section,
+            trash_section,
+        ]
     }
 
     /// What the picture's room shows: the picture, or what stands for it.
     fn content(&self) -> View<Message> {
         let Some(path) = self.current() else {
             return empty_state("image-x-generic-symbolic", "No Picture Open")
-                .description("Open a picture to see it and the others in its folder")
+                .description("Open a picture to see it and the others in its folder.")
                 .action("Open…", Message::Choose)
                 .into();
         };
@@ -1164,16 +1205,27 @@ impl Frame {
         }
         file.extend(
             path.parent()
-                .map(|folder| detail("Folder", folder.display().to_string())),
+                .map(|folder| detail("Folder", details::folder_display(folder))),
         );
         let content = meridian_toolkit::column![
-            label(name(path)).font(Font::HEADING).wrap(),
+            label(name(path))
+                .font(Font::HEADING)
+                .wrap()
+                .selectable()
+                .align(Align::Start, Align::Center),
             divider(),
-            column(file).spacing(DETAILS_ROWS),
+            column(file)
+                .spacing(DETAILS_ROWS)
+                .align(Align::Fill, Align::Start),
             ..(!camera.is_empty()).then(divider),
-            ..(!camera.is_empty()).then(|| column(camera).spacing(DETAILS_ROWS)),
+            ..(!camera.is_empty()).then(|| {
+                column(camera)
+                    .spacing(DETAILS_ROWS)
+                    .align(Align::Fill, Align::Start)
+            }),
         ]
         .spacing(DETAILS_GROUPS)
+        .align(Align::Fill, Align::Start)
         .margin(Insets::all(DETAILS_SIDES));
         scroll(Axis::Down, content).expand().into()
     }
@@ -1182,10 +1234,17 @@ impl Frame {
 /// `value` under its `title`, as the details show it.
 fn detail(title: &str, value: String) -> View<Message> {
     meridian_toolkit::column![
-        label(title).font(Font::SMALL).opacity(style::DIM),
-        label(value).wrap(),
+        label(title)
+            .font(Font::SMALL)
+            .opacity(style::DIM)
+            .align(Align::Start, Align::Center),
+        label(value)
+            .wrap()
+            .selectable()
+            .align(Align::Start, Align::Center),
     ]
     .spacing(2.0)
+    .align(Align::Fill, Align::Start)
     .into()
 }
 
