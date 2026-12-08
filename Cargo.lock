@@ -1390,6 +1390,8 @@ name = "meridian-config"
 version = "0.1.0"
 dependencies = [
  "meridian-config-derive",
+ "meridian-dirs",
+ "meridian-files",
  "rustix",
  "serde",
  "thiserror",
@@ -1412,6 +1414,9 @@ dependencies = [
 name = "meridian-desktop"
 version = "0.1.0"
 dependencies = [
+ "libc",
+ "meridian-dirs",
+ "meridian-files",
  "rustix",
  "serde",
  "thiserror",
@@ -1429,13 +1434,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "meridian-dirs"
+version = "0.1.0"
+
+[[package]]
 name = "meridian-files"
 version = "0.1.0"
 dependencies = [
  "async-io",
  "jiff",
  "md-5",
+ "meridian-dirs",
  "rustix",
+ "tempfile",
  "thiserror",
  "tracing",
 ]
@@ -1445,6 +1456,7 @@ name = "meridian-i18n"
 version = "0.1.0"
 dependencies = [
  "fluent-bundle",
+ "meridian-dirs",
  "tracing",
  "unic-langid",
 ]
@@ -1452,17 +1464,22 @@ dependencies = [
 [[package]]
 name = "meridian-icons"
 version = "0.1.0"
+dependencies = [
+ "meridian-dirs",
+]
 
 [[package]]
 name = "meridian-loop"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "async-io",
  "blocking",
  "calloop",
  "futures-util",
  "libc",
  "meridian-config",
+ "ordered-stream",
  "rustix",
  "serde",
  "tracing",
@@ -1479,7 +1496,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "async-process",
- "blocking",
+ "meridian-loop",
  "rustix",
  "thiserror",
 ]
@@ -1523,6 +1540,7 @@ dependencies = [
  "futures-util",
  "meridian-accent",
  "meridian-config",
+ "meridian-dirs",
  "meridian-loop",
  "zbus",
 ]
@@ -1547,6 +1565,8 @@ dependencies = [
  "icu_provider_blob",
  "icu_time",
  "jiff",
+ "meridian-dirs",
+ "thiserror",
  "tracing",
 ]
 
@@ -1557,7 +1577,6 @@ dependencies = [
  "accesskit",
  "accesskit_unix",
  "async-channel",
- "blocking",
  "drm-ffi",
  "drm-fourcc",
  "futures-util",
@@ -1566,6 +1585,7 @@ dependencies = [
  "meridian-config",
  "meridian-desktop",
  "meridian-device",
+ "meridian-dirs",
  "meridian-files",
  "meridian-i18n",
  "meridian-loop",
