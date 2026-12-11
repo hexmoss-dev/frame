@@ -42,11 +42,8 @@ with them.
 
 Build with `just build` and install with `sudo just install`, to
 `/usr/local` unless `prefix` says otherwise; `just set-default` makes
-Frame open every kind of picture it reads. The sources of
-`meridian-toolkit` and `meridian-picture` are expected beside this
-repository, in `../meridian`. `just run` and `just test` build the
-`meridian-picture-loader` there and point Frame at it; started any other
-way, Frame runs the loader installed with the desktop, and
+Frame open every kind of picture it reads. Frame runs the
+`meridian-picture-loader` installed with the desktop, and
 `MERIDIAN_PICTURE_LOADER` names another.
 
 Licensed under the GNU General Public License, version 3 or later.

@@ -1,4 +1,0 @@
-# Pictures are decoded by meridian-picture-loader; until it is installed,
-# the one built beside this repository.
-[env]
-MERIDIAN_PICTURE_LOADER = { value = "../meridian/target/debug/meridian-picture-loader", relative = true }

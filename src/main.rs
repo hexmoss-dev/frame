@@ -18,7 +18,7 @@ use std::{
 };
 
 use meridian_files::trash;
-use meridian_toolkit::{files, paint, prelude::*, wallpaper};
+use meridian_toolkit::{Display, TOOLBAR, files, paint, prelude::*, style, wallpaper};
 
 use crate::{
     decoded::Decoded,
@@ -62,14 +62,10 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .init();
-    let about = About {
-        icon: "image-x-generic".to_owned(),
-        name: "Frame".to_owned(),
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        developer: "Meridian".to_owned(),
-        license: env!("CARGO_PKG_LICENSE").to_owned(),
-        ..About::default()
-    };
+    let about = about!()
+        .icon("image-x-generic")
+        .name("Frame")
+        .developer("Meridian");
     Program::new(ID)
         .name("Frame")
         .size(960, 680)
@@ -591,10 +587,13 @@ impl Frame {
         self.ticking = Some(self.sender.after(delay, Message::Tick(self.shown)));
     }
 
-    fn step(&mut self, to: usize) {
+    fn step(&mut self, to: usize) -> bool {
         if to < self.folder.len() && to != self.at {
             self.at = to;
             self.show();
+            true
+        } else {
+            false
         }
     }
 
@@ -641,7 +640,7 @@ impl Frame {
                 self.pinch = Some((self.zoom, at));
             }
             Phase::Moved => {}
-            Phase::Up | Phase::Cancelled => {
+            Phase::Up | Phase::Canceled => {
                 self.following = false;
                 self.pinch = None;
                 self.zoom_to(shown.held(self.zoom));
@@ -691,12 +690,7 @@ impl Frame {
             self.swipe = drag.dx;
         }
     }
-}
-
-impl App for Frame {
-    type Message = Message;
-
-    fn update(&mut self, message: Message) {
+    fn apply(&mut self, message: Message) -> bool {
         match message {
             Message::Open(path) => self.open(path),
             Message::OpenFolder(folder) => {
@@ -718,12 +712,7 @@ impl App for Frame {
             }
             Message::Choose => {
                 self.choosing = Some(self.sender.spawn(async {
-                    let asked = files::Asked {
-                        title: "Open Picture",
-                        folder: false,
-                        multiple: false,
-                        filters: &[("Pictures", &["image/*"])],
-                    };
+                    let asked = files::Asked::new("Open Picture").filter("Pictures", ["image/*"]);
                     match files::open(asked).await {
                         Ok(chosen) => Message::Chosen(Ok(chosen.into_iter().next())),
                         Err(error) => {
@@ -737,7 +726,7 @@ impl App for Frame {
                 self.choosing = None;
                 match chosen {
                     Ok(Some(path)) => self.open(path),
-                    Ok(None) => {}
+                    Ok(None) => return false,
                     Err(error) => self
                         .sender
                         .toast(format!("Cannot choose a picture: {error}")),
@@ -763,12 +752,13 @@ impl App for Frame {
             Message::Read(path, read) => self.take_read(path, read),
             Message::ReadWhole(path, read) => self.take_larger(&path, read),
             Message::Step(by) => {
-                if let Some(to) = self.at.checked_add_signed(by) {
-                    self.step(to);
-                }
+                return self
+                    .at
+                    .checked_add_signed(by)
+                    .is_some_and(|to| self.step(to));
             }
-            Message::First => self.step(0),
-            Message::Last => self.step(self.folder.len().saturating_sub(1)),
+            Message::First => return self.step(0),
+            Message::Last => return self.step(self.folder.len().saturating_sub(1)),
             Message::Placed(place) => {
                 let resized = self
                     .place
@@ -784,27 +774,46 @@ impl App for Frame {
                     };
                     self.read_larger();
                 }
+                return resized;
             }
             Message::Pointed(at) => {
+                let was_resting = self.resting;
                 self.pointer = at;
-                if at.is_some() {
+                if at.is_some() && (self.fullscreen.get() || self.resting) {
                     self.wake();
                 }
+                return self.resting != was_resting;
             }
-            Message::Scrolled(scroll) => self.scrolled(scroll),
-            Message::Pinched(pinch) => self.pinched(pinch),
-            Message::Dragged(drag) => self.dragged(drag),
+            Message::Scrolled(scroll) => {
+                let before = (self.zoom, self.following);
+                self.scrolled(scroll);
+                return (self.zoom, self.following) != before;
+            }
+            Message::Pinched(pinch) => {
+                let before = (self.zoom, self.following);
+                self.pinched(pinch);
+                return (self.zoom, self.following) != before;
+            }
+            Message::Dragged(drag) => {
+                let before = (self.zoom, self.swipe, self.following, self.at);
+                self.dragged(drag);
+                return (self.zoom, self.swipe, self.following, self.at) != before;
+            }
             Message::Toggle => {
                 if let Some(shown) = self.shown() {
                     self.following = false;
                     let at = self.pointer.map_or((0.0, 0.0), |at| self.in_room(at));
                     self.zoom_to(shown.toggled(self.zoom, at));
+                } else {
+                    return false;
                 }
             }
             Message::ZoomBy(factor) => {
                 if let Some(shown) = self.shown() {
                     self.following = false;
                     self.zoom_to(shown.zoomed(self.zoom, factor, (0.0, 0.0)));
+                } else {
+                    return false;
                 }
             }
             Message::Whole => {
@@ -816,6 +825,8 @@ impl App for Frame {
                     self.following = false;
                     let factor = shown.actual() / self.zoom.scale;
                     self.zoom_to(shown.zoomed(self.zoom, factor, (0.0, 0.0)));
+                } else {
+                    return false;
                 }
             }
             Message::Fullscreen(fullscreen) => {
@@ -823,20 +834,26 @@ impl App for Frame {
                 self.wake();
             }
             Message::Rested(moves) => {
+                let was_resting = self.resting;
                 let on_toolbar = self.pointer.is_some_and(|(_, y)| y < TOOLBAR);
                 self.resting = moves == self.moves && self.fullscreen.get() && !on_toolbar;
+                return self.resting != was_resting;
             }
             Message::Tapped => {
+                let was_resting = self.resting;
                 if self.resting {
                     self.wake();
                 } else if self.fullscreen.get() {
                     self.resting = true;
                 }
+                return self.resting != was_resting;
             }
             Message::Tick(shown) => {
                 if shown == self.shown {
                     self.played += 1;
                     self.tick();
+                } else {
+                    return false;
                 }
             }
             Message::Details => {
@@ -847,6 +864,8 @@ impl App for Frame {
                 if self.current() == Some(path.as_path()) {
                     self.detailing = None;
                     self.details = Some((path, details));
+                } else {
+                    return false;
                 }
             }
             Message::Copy => {
@@ -950,6 +969,19 @@ impl App for Frame {
                 }
             },
         }
+        true
+    }
+}
+
+impl App for Frame {
+    type Message = Message;
+
+    fn update(&mut self, message: Message) {
+        let _ = self.apply(message);
+    }
+
+    fn update_changed(&mut self, message: Message) -> bool {
+        self.apply(message)
     }
 
     fn body(&self, cx: &Context) -> Body<Message> {
@@ -1104,7 +1136,7 @@ impl Frame {
             return vec![file_section];
         }
         if !self.openers.is_empty() {
-            let apps = (self.openers.iter())
+            let apps: Vec<_> = (self.openers.iter())
                 .map(|app| MenuItem::new(app.name.clone(), Message::OpenWith(app.id.clone())))
                 .collect();
             file_section.push(MenuItem::submenu("Open With", [apps]));
@@ -1207,7 +1239,7 @@ impl Frame {
             path.parent()
                 .map(|folder| detail("Folder", details::folder_display(folder))),
         );
-        let content = meridian_toolkit::column![
+        let content = col![
             label(name(path))
                 .font(Font::HEADING)
                 .wrap()
@@ -1233,7 +1265,7 @@ impl Frame {
 
 /// `value` under its `title`, as the details show it.
 fn detail(title: &str, value: String) -> View<Message> {
-    meridian_toolkit::column![
+    col![
         label(title)
             .font(Font::SMALL)
             .opacity(style::DIM)

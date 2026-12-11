@@ -157,10 +157,9 @@ fn fullscreen_is_asked_for_by_its_button_and_left_by_escape() {
 fn the_toolbar_steps_aside_while_the_pointer_rests_over_a_fullscreen_picture() {
     let folder = tempfile::tempdir().unwrap();
     let mut frame = opened(&png(folder.path(), "a.png", (10, 10)));
-    frame.set_window_state(meridian_toolkit::WindowState {
-        fullscreen: true,
-        ..meridian_toolkit::WindowState::default()
-    });
+    let mut state = meridian_toolkit::WindowState::default();
+    state.fullscreen = true;
+    frame.set_window_state(state);
     frame.send(Message::Pointed(Some((300.0, 300.0))));
     assert!(frame.shows("a.png"));
     frame.run_until("the pointer rested", |frame| !frame.shows("a.png"));
@@ -457,4 +456,77 @@ fn empty_state_hides_picture_controls_and_scopes_shortcuts_and_menu() {
     assert!(shown.shows("Move to Trash"));
     assert!(shown.shows("Next Picture"));
     assert!(shown.shows("Rotate Right"));
+}
+
+#[test]
+fn noop_pointer_and_layout_messages_skip_body_rebuilds() {
+    use std::{cell::Cell, rc::Rc};
+
+    use meridian_toolkit::{App, Body, Context, Placed};
+
+    struct Counting {
+        inner: Frame,
+        bodies: Rc<Cell<usize>>,
+    }
+
+    impl App for Counting {
+        type Message = Message;
+
+        fn update(&mut self, message: Message) {
+            self.inner.update(message);
+        }
+
+        fn update_changed(&mut self, message: Message) -> bool {
+            self.inner.update_changed(message)
+        }
+
+        fn body(&self, cx: &Context) -> Body<Message> {
+            self.bodies.set(self.bodies.get() + 1);
+            self.inner.body(cx)
+        }
+    }
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "pic.png", (400, 300));
+    let bodies = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&bodies);
+    let mut driver = AppDriver::new(move |sender| Counting {
+        inner: Frame::new(sender, None),
+        bodies: counted,
+    });
+    driver.send(Message::Open(path));
+    driver.run_until("picture read", |driver| {
+        driver.with(|app| {
+            app.inner.listing.is_none()
+                && app
+                    .inner
+                    .current()
+                    .is_some_and(|p| app.inner.pictures.contains_key(p))
+        })
+    });
+
+    let room = Placed {
+        x: 0.0,
+        y: 0.0,
+        width: 800.0,
+        height: 600.0,
+    };
+    driver.send(Message::Placed(room));
+    let baseline = bodies.get();
+
+    driver.send(Message::Pointed(Some((120.0, 140.0))));
+    driver.send(Message::Pointed(None));
+    driver.send(Message::Tapped);
+    let moves = driver.with(|app| app.inner.moves);
+    driver.send(Message::Rested(moves));
+    driver.send(Message::Placed(Placed { x: 10.0, ..room }));
+    driver.send(Message::Step(-1));
+    assert_eq!(
+        bodies.get(),
+        baseline,
+        "no-op messages should skip body rebuilds"
+    );
+
+    driver.send(Message::ZoomBy(1.5));
+    assert!(bodies.get() > baseline, "zoom change should rebuild body");
 }

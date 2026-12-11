@@ -5,8 +5,8 @@
 #   just prefix=$HOME/.local install
 #   just set-default               (once, per user)
 #
-# Installed, Frame runs the meridian-picture-loader installed with the
-# desktop; run and test build the one in ../meridian and use that.
+# Frame runs the meridian-picture-loader installed with the desktop; set
+# MERIDIAN_PICTURE_LOADER to use another binary.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -30,12 +30,8 @@ build:
 build-debug:
     cargo build --locked
 
-# The picture loader's debug build in ../meridian, which run and test use.
-loader:
-    cargo build --locked --manifest-path ../meridian/Cargo.toml -p meridian-picture-loader
-
 # Run the debug build uninstalled: just run [PATH]
-run *args: loader
+run *args:
     cargo run --locked -- {{args}}
 
 # Lints: rustfmt, clippy and the desktop file.
@@ -45,7 +41,7 @@ check:
     desktop-file-validate data/{{app_id}}.desktop
 
 # Unit tests, which read pictures through the loader.
-test: loader
+test:
     cargo test --locked
 
 # Install the release build. Does not build: run `just build` first.
