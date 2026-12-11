@@ -530,3 +530,26 @@ fn noop_pointer_and_layout_messages_skip_body_rebuilds() {
     driver.send(Message::ZoomBy(1.5));
     assert!(bodies.get() > baseline, "zoom change should rebuild body");
 }
+
+#[test]
+fn unreadable_picture_explains_failure_and_disables_wallpaper_and_zoom_shortcuts() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("broken.png");
+    std::fs::write(&path, "not a picture").unwrap();
+    let mut frame = opened(&path);
+    assert!(
+        frame.shows("This file may be damaged or in an unsupported format."),
+        "{:?}",
+        frame.texts()
+    );
+    frame.send(Message::SetWallpaper);
+    assert!(
+        frame.with(|frame| frame.wallpapering.is_none()),
+        "unreadable picture must not be sent as wallpaper"
+    );
+    frame.press("Window Menu");
+    frame.press("Keyboard Shortcuts");
+    assert!(!frame.shows("Zoom In"), "{:?}", frame.texts());
+    assert!(!frame.shows("Actual Size"), "{:?}", frame.texts());
+    assert!(frame.shows("Move to Trash"), "{:?}", frame.texts());
+}

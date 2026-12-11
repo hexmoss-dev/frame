@@ -133,6 +133,9 @@ pub fn written(at: civil::DateTime) -> String {
 /// `bytes` as a size a person reads: kB, MB and GB by powers of 1000.
 pub fn size(bytes: u64) -> String {
     const UNITS: [&str; 3] = ["kB", "MB", "GB"];
+    if bytes == 1 {
+        return "1 byte".to_owned();
+    }
     if bytes < 1000 {
         return format!("{bytes} bytes");
     }
@@ -194,6 +197,7 @@ mod tests {
         let taken = exif_time("2024:05:01 13:45:10").unwrap();
         assert_eq!(taken.to_string(), "2024-05-01T13:45:10");
         assert_eq!(exif_time("    :  :     :  :  "), None);
+        assert_eq!(size(1), "1 byte");
         assert_eq!(size(999), "999 bytes");
         assert_eq!(size(2_450_000), "2.5 MB");
         assert_eq!(size(3_000_000_000), "3 GB");

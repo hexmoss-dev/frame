@@ -383,6 +383,11 @@ impl Frame {
         self.show();
     }
 
+    fn is_readable(&self) -> bool {
+        self.current()
+            .is_some_and(|path| matches!(self.pictures.get(path), Some(Picture::Read { .. })))
+    }
+
     /// Whether the picture shown can be turned: a still picture, not a
     /// drawing, in a file that keeps its orientation.
     fn turnable(&self) -> bool {
@@ -921,7 +926,9 @@ impl Frame {
                 }
             }
             Message::SetWallpaper => {
-                if let Some(path) = self.current().map(Path::to_owned) {
+                if self.is_readable()
+                    && let Some(path) = self.current().map(Path::to_owned)
+                {
                     self.wallpapering = Some(self.sender.spawn(async move {
                         let set = wallpaper::set(&path).await;
                         Message::WallpaperSet(path, set.map_err(|error| error.to_string()))
@@ -1032,8 +1039,8 @@ impl App for Frame {
 }
 
 impl Frame {
-    fn picture_room(&self, fullscreen: bool, resting: bool) -> View<Message> {
-        let room = overlay([self.content()])
+    fn picture_room(&self, resting: bool) -> View<Message> {
+        overlay([self.content()])
             .expand()
             .clip()
             .drop_background(paint::ACCENT_SOFT)
@@ -1053,20 +1060,18 @@ impl Frame {
                 Cursor::Hidden
             } else {
                 Cursor::Default
-            });
-        // Nothing of the window shows beside a picture filling the screen.
-        if fullscreen {
-            room.background([0.0, 0.0, 0.0, 1.0]).into()
-        } else {
-            room.into()
-        }
+            })
+            .into()
     }
 
     fn page(&self, cx: &Context, resting: bool) -> Page<Message> {
         let fullscreen = cx.fullscreen();
-        let mut page = Page::new(self.picture_room(fullscreen, resting))
+        let mut page = Page::new(self.picture_room(resting))
             .under_toolbar()
             .toolbar_hidden(resting);
+        if fullscreen {
+            page = page.background([0.0, 0.0, 0.0, 1.0]);
+        }
         if let Some(path) = self.current() {
             page = page.title(name(path));
             if self.folder.len() > 1 {
@@ -1116,12 +1121,16 @@ impl Frame {
                 keys("Previous Picture", &["Left", "Page_Up"]),
                 keys("First Picture", &["Home"]),
                 keys("Last Picture", &["End"]),
-                keys("Zoom In", &["plus", "<Control>plus"]),
-                keys("Zoom Out", &["minus", "<Control>minus"]),
-                keys("Whole Picture", &["0", "<Control>0"]),
-                keys("Actual Size", &["1"]),
-                keys("Fullscreen", &["F11"]),
             ]);
+            if self.is_readable() {
+                items.extend([
+                    keys("Zoom In", &["plus", "<Control>plus"]),
+                    keys("Zoom Out", &["minus", "<Control>minus"]),
+                    keys("Whole Picture", &["0", "<Control>0"]),
+                    keys("Actual Size", &["1"]),
+                ]);
+            }
+            items.push(keys("Fullscreen", &["F11"]));
         }
         vec![ShortcutSection {
             title: "Frame".to_owned(),
@@ -1150,7 +1159,7 @@ impl Frame {
         ];
         let share_section = vec![
             MenuItem::new("Copy", Message::Copy),
-            MenuItem::new("Set as Wallpaper", Message::SetWallpaper),
+            MenuItem::new("Set as Wallpaper", Message::SetWallpaper).enabled(self.is_readable()),
         ];
         let trash_section = vec![MenuItem::new("Move to Trash", Message::Trash).destructive()];
         vec![
@@ -1173,7 +1182,7 @@ impl Frame {
             None => spinner().center(),
             Some(Picture::Unreadable) => {
                 empty_state("image-missing-symbolic", "Picture Cannot Be Opened")
-                    .description(name(path))
+                    .description("This file may be damaged or in an unsupported format.")
                     .into()
             }
             Some(Picture::Read { frames, .. }) => {
