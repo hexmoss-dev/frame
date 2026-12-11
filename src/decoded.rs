@@ -89,14 +89,52 @@ impl Decoded {
 /// order.
 fn argb(picture: Picture) -> Vec<u8> {
     let mut pixels = picture.pixels;
-    for pixel in pixels.chunks_exact_mut(4) {
-        let alpha = u32::from(pixel[3]);
-        let times = |channel: u8| (u32::from(channel) * alpha + 127) / 255;
-        let word =
-            (alpha << 24) | (times(pixel[0]) << 16) | (times(pixel[1]) << 8) | times(pixel[2]);
+    let mut chunks = pixels.chunks_exact_mut(256);
+    for block in &mut chunks {
+        if block.chunks_exact(4).all(|pixel| pixel[3] == 255) {
+            swizzle_opaque(block);
+        } else {
+            premultiply_block(block);
+        }
+    }
+    premultiply_block(chunks.into_remainder());
+    pixels
+}
+
+fn swizzle_opaque(block: &mut [u8]) {
+    for pixel in block.chunks_exact_mut(4) {
+        let word = 0xff00_0000
+            | (u32::from(pixel[0]) << 16)
+            | (u32::from(pixel[1]) << 8)
+            | u32::from(pixel[2]);
         pixel.copy_from_slice(&word.to_ne_bytes());
     }
-    pixels
+}
+
+fn premultiply_block(block: &mut [u8]) {
+    for pixel in block.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        let word = if alpha == 255 {
+            0xff00_0000
+                | (u32::from(pixel[0]) << 16)
+                | (u32::from(pixel[1]) << 8)
+                | u32::from(pixel[2])
+        } else if alpha == 0 {
+            0
+        } else {
+            (alpha << 24)
+                | (premultiply_channel(pixel[0], alpha) << 16)
+                | (premultiply_channel(pixel[1], alpha) << 8)
+                | premultiply_channel(pixel[2], alpha)
+        };
+        pixel.copy_from_slice(&word.to_ne_bytes());
+    }
+}
+
+#[inline]
+const fn premultiply_channel(channel: u8, alpha: u32) -> u32 {
+    let prod = channel as u32 * alpha + 128;
+    (prod + (prod >> 8)) >> 8
 }
 
 #[cfg(test)]
@@ -105,7 +143,7 @@ mod tests {
 
     use meridian_picture::{Frames, Picture};
 
-    use super::Decoded;
+    use super::{Decoded, premultiply_channel};
 
     #[test]
     fn pixels_are_premultiplied_in_the_machine_s_order_and_quick_frames_slowed() {
@@ -128,5 +166,46 @@ mod tests {
         assert_eq!(decoded.frames[0].1, Duration::from_millis(100));
         assert_eq!(decoded.frames[1].1, Duration::from_millis(60));
         assert_eq!((decoded.own, decoded.size), ((2, 2), (1, 1)));
+    }
+
+    #[test]
+    fn premultiply_channel_matches_rounded_division_for_every_byte_pair() {
+        for alpha in 0u32..=255 {
+            for channel in 0u8..=255 {
+                let expected = (u32::from(channel) * alpha + 127) / 255;
+                assert_eq!(premultiply_channel(channel, alpha), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn argb_handles_opaque_and_transparent_blocks_across_block_boundaries() {
+        let mut pixels = Vec::with_capacity(70 * 4);
+        for i in 0u8..64 {
+            pixels.extend_from_slice(&[i, i.wrapping_add(1), i.wrapping_add(2), 255]);
+        }
+        pixels.extend_from_slice(&[200, 100, 50, 0]);
+        pixels.extend_from_slice(&[255, 128, 0, 128]);
+        let read = Frames {
+            frames: vec![(
+                Picture {
+                    width: 66,
+                    height: 1,
+                    pixels,
+                    drawing: false,
+                },
+                Duration::ZERO,
+            )],
+            own: (66, 1),
+        };
+        let out = &Decoded::of(read).frames[0].0;
+        let first = u32::from_ne_bytes(out[0..4].try_into().unwrap());
+        assert_eq!(first, 0xff00_0102);
+        let sixty_fourth = u32::from_ne_bytes(out[63 * 4..64 * 4].try_into().unwrap());
+        assert_eq!(sixty_fourth, 0xff3f_4041);
+        let clear = u32::from_ne_bytes(out[64 * 4..65 * 4].try_into().unwrap());
+        assert_eq!(clear, 0);
+        let half = u32::from_ne_bytes(out[65 * 4..66 * 4].try_into().unwrap());
+        assert_eq!(half, 0x8080_4000);
     }
 }
