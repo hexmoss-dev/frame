@@ -553,3 +553,21 @@ fn unreadable_picture_explains_failure_and_disables_wallpaper_and_zoom_shortcuts
     assert!(!frame.shows("Actual Size"), "{:?}", frame.texts());
     assert!(frame.shows("Move to Trash"), "{:?}", frame.texts());
 }
+
+#[test]
+fn home_and_end_shortcuts_jump_to_first_and_last_picture() {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["1.png", "2.png", "3.png"] {
+        png(folder.path(), name, (40, 30));
+    }
+    let mut frame = opened(&folder.path().join("2.png"));
+    assert!(frame.shows("2 of 3"), "{:?}", frame.texts());
+
+    frame.shortcut("End");
+    assert!(frame.shows("3.png"), "{:?}", frame.texts());
+    assert!(frame.shows("3 of 3"));
+
+    frame.shortcut("Home");
+    assert!(frame.shows("1.png"), "{:?}", frame.texts());
+    assert!(frame.shows("1 of 3"));
+}

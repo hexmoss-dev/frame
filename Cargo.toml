@@ -14,11 +14,11 @@ path = "src/main.rs"
 blocking = "1.6"
 crc32fast = "1"
 kamadak-exif = "0.6"
-meridian-desktop = "0.1.1"
-meridian-files = "0.1.1"
-meridian-picture = "0.1.1"
-meridian-time = "0.1.1"
-meridian-toolkit = "0.1.1"
+meridian-desktop = "0.1.2"
+meridian-files = "0.1.2"
+meridian-picture = "0.1.2"
+meridian-time = "0.1.2"
+meridian-toolkit = "0.1.2"
 tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -26,7 +26,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 [dev-dependencies]
 async-io = "2.6"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
-meridian-toolkit = { version = "0.1.1", features = ["testing"] }
+meridian-toolkit = { version = "0.1.2", features = ["testing"] }
 
 [lints.rust]
 unsafe_code = "forbid"
