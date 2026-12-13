@@ -1,49 +1,64 @@
 # Frame
 
-A picture viewer built on `meridian-toolkit`.
+The picture viewer of the Meridian desktop, written in Rust on `meridian-toolkit`.
 
-Frame shows one picture at a time and steps through the others in its
-folder by their names, numbers counted as numbers. A picture is read at
-the size it shows, and read again at its own size only when it is zoomed
-into, so a folder of large photos opens and turns quickly; the pictures on
-either side of the one shown are read ahead. Moving GIF, WebP and PNG
-pictures play. Pictures are decoded by `meridian-picture-loader`, a
-process of its own for each picture that can open no file and connect
-nowhere: PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL and SVG, and HEIC
-and AVIF where the system has libde265 and dav1d, transparent ones
-included.
+Frame shows one picture at a time and steps through the others in its folder in
+natural name order, sorting embedded numbers by value. Pictures decode at their
+displayed size and reload at full resolution only when zoomed in, so folders of
+large photos open and step quickly; adjacent pictures are read ahead. Animated
+GIF, WebP, and PNG files play in place. Decoding runs in
+`meridian-picture-loader`, a separate sandboxed process per file that cannot
+open paths or access the network. Supported formats are PNG, JPEG, GIF, WebP,
+TIFF, BMP, ICO, JPEG XL, and SVG, plus HEIC and AVIF (including transparency)
+when `libde265` and `libdav1d` are installed.
 
-A picture dropped on the window opens among the others in its folder; a
-folder dropped on it opens at its first picture.
+Dropping a picture onto the window opens it alongside the other pictures in its
+folder. Dropping a folder opens its first picture.
 
-The wheel, a touchpad pinch or two fingers zoom about where they are; a
-drag or a touchpad moves a zoomed picture, and a drag across a whole one
-turns to the next. A double click or a double tap goes between the whole
-picture and its actual size.
+The scroll wheel, touchpad pinch, or touch gestures zoom around the pointer;
+dragging pans a zoomed picture or swipes across a fitted picture to step to the
+next one. Double-clicking or double-tapping toggles between fit-to-window and
+actual size. In fullscreen mode, the toolbar and cursor hide while the pointer
+rests.
 
-F8, or Show Details in the window menu, shows beside the picture its
-size, its file's dates and, from its EXIF data, when it was taken and the
-camera, lens and exposure it was taken with. The file is read for them
-only while they show.
+Pressing F8, or choosing Show Details from the window menu, opens a sidebar
+showing dimensions, file size, file dates, folder, and EXIF metadata (capture
+date, camera, lens, and exposure). Metadata is read from disk only while the
+sidebar is open.
 
-Delete moves the picture shown to the trash and shows the next one; Undo
-on the note that follows puts it back. Ctrl+C copies the picture's file,
-to paste where files are taken. Open With in the window menu lists the
-other apps that open pictures of its kind, those chosen for it first.
-Set as Wallpaper hands the picture to the desktop portal, which shows it
-on the desktop.
+Delete moves the current picture to the trash and advances to the next one, with
+Undo in the toast to put it back. Ctrl+C copies the file URI to the clipboard.
+Open With in the window menu lists other installed apps for the file's MIME
+type, with user-preferred apps first. Set as Wallpaper sends the picture through
+the desktop portal.
 
-Rotating or flipping a JPEG, PNG or TIFF picture changes the orientation
-its file's EXIF data gives it, which viewers apply as they show it, so no
-pixel of it is encoded again. A HEIC or AVIF picture keeps its turn and
-mirror among its own properties, which are changed the same way, with
-those of its thumbnail and alpha and the EXIF orientation that agreed
-with them.
+Rotating or flipping a JPEG, PNG, or TIFF updates the file's EXIF orientation
+tag without re-encoding pixels. Rotating or flipping a HEIC or AVIF updates its
+container transform properties along with its thumbnail, alpha plane, and EXIF
+orientation.
 
-Build with `just build` and install with `sudo just install`, to
-`/usr/local` unless `prefix` says otherwise; `just set-default` makes
-Frame open every kind of picture it reads. Frame runs the
-`meridian-picture-loader` installed with the desktop, and
-`MERIDIAN_PICTURE_LOADER` names another.
+## Installing
 
-Licensed under the GNU General Public License, version 3 or later.
+On Fedora, install from the `sachesi/meridian` Copr repository:
+
+    sudo dnf copr enable sachesi/meridian
+    sudo dnf install frame
+
+## Building from source
+
+    just build
+    sudo just install                   # prefix /usr/local
+    just prefix=$HOME/.local build install
+    just set-default                    # once, per user
+
+Building requires Rust 1.92 or newer, `just`, `gcc`, and development headers for
+`fontconfig`, `wayland-client`, and `xkbcommon`. Running requires a Wayland
+session, a Vulkan loader, and `meridian-picture-loader` (override the helper
+path with `MERIDIAN_PICTURE_LOADER`). `just run` starts the debug build without
+installing it, `just set-default` registers Frame for all supported image MIME
+types, and `just uninstall` removes what `install` put in place with the same
+prefix.
+
+The interface is available in English and Ukrainian.
+
+Licensed under GPL-3.0-or-later.

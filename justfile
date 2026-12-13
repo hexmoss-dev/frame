@@ -51,6 +51,10 @@ check:
 test:
     cargo test --locked
 
+# Advisories, licenses, and sources of dependencies.
+deny:
+    cargo deny check
+
 # Install the release build. Does not build: run `just build` first.
 install:
     @test -x {{release}}/{{crate}} || { echo "error: {{release}}/{{crate}} missing; run 'just build' first" >&2; exit 1; }
