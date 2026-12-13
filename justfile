@@ -1,8 +1,11 @@
 # Frame build and install tasks.
 #
+# `build` needs cargo; `install` only copies what is already in target/release,
+# so the two can run as different users sharing this directory.
+#
 #   just build
 #   sudo just install              (prefix /usr/local)
-#   just prefix=$HOME/.local install
+#   just prefix=$HOME/.local build install
 #   just set-default               (once, per user)
 #
 # Frame runs the meridian-picture-loader installed with the desktop; set
@@ -10,14 +13,15 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-app_id := "org.meridian.Frame"
+app_id := "io.github.meridian_de.frame"
+crate := "frame"
 prefix := env("PREFIX", "/usr/local")
 destdir := env("DESTDIR", "")
 bindir := destdir + prefix + "/bin"
 datadir := destdir + prefix + "/share"
 release := "target/release"
 # The kinds of picture Frame opens, as its desktop file lists them.
-mime_types := `sed -n 's/^MimeType=//p' data/org.meridian.Frame.desktop | tr ';' ' '`
+mime_types := `sed -n 's/^MimeType=//p' data/io.github.meridian_de.frame.desktop | tr ';' ' '`
 
 default:
     @just --list
@@ -34,30 +38,43 @@ build-debug:
 run *args:
     cargo run --locked -- {{args}}
 
-# Lints: rustfmt, clippy and the desktop file.
+# Formatting, clippy, desktop entry, and metainfo validation.
 check:
     cargo fmt --check
     cargo clippy --all-targets --locked -- -D warnings
     desktop-file-validate data/{{app_id}}.desktop
+    appstreamcli validate --no-net --pedantic data/{{app_id}}.metainfo.xml
 
-# Unit tests, which read pictures through the loader.
+# Unit and integration tests, which read pictures through the loader.
 test:
     cargo test --locked
 
 # Install the release build. Does not build: run `just build` first.
 install:
-    @test -x {{release}}/frame || { echo "error: {{release}}/frame missing; run 'just build' first" >&2; exit 1; }
-    install -Dm755 {{release}}/frame {{bindir}}/frame
-    install -Dm644 data/{{app_id}}.desktop {{datadir}}/applications/{{app_id}}.desktop
-    # A staged install (DESTDIR) leaves the cache to the package manager's triggers.
-    [ -n "{{destdir}}" ] || update-desktop-database -q {{datadir}}/applications || true
+    @test -x {{release}}/{{crate}} || { echo "error: {{release}}/{{crate}} missing; run 'just build' first" >&2; exit 1; }
+    install -Dm755 {{release}}/{{crate}} "{{bindir}}/{{crate}}"
+    install -Dm644 data/{{app_id}}.desktop "{{datadir}}/applications/{{app_id}}.desktop"
+    install -Dm644 data/{{app_id}}.metainfo.xml "{{datadir}}/metainfo/{{app_id}}.metainfo.xml"
+    install -Dm644 data/icons/hicolor/scalable/apps/{{app_id}}.svg "{{datadir}}/icons/hicolor/scalable/apps/{{app_id}}.svg"
+    install -Dm644 data/icons/hicolor/symbolic/apps/{{app_id}}-symbolic.svg "{{datadir}}/icons/hicolor/symbolic/apps/{{app_id}}-symbolic.svg"
+    # A staged install (DESTDIR) leaves cache updates to the package manager's triggers.
+    [ -n "{{destdir}}" ] || update-desktop-database -q "{{datadir}}/applications" || true
+    [ -n "{{destdir}}" ] || gtk4-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || gtk-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || true
     @echo "installed to {{prefix}}"
 
+# Remove what install put in place, with the same prefix.
 uninstall:
-    rm -f {{bindir}}/frame {{datadir}}/applications/{{app_id}}.desktop
-    update-desktop-database -q {{datadir}}/applications || true
+    rm -f "{{bindir}}/{{crate}}"
+    rm -f "{{datadir}}/applications/{{app_id}}.desktop" "{{datadir}}/applications/org.meridian.Frame.desktop" "{{datadir}}/metainfo/{{app_id}}.metainfo.xml"
+    rm -f "{{datadir}}/icons/hicolor/scalable/apps/{{app_id}}.svg" "{{datadir}}/icons/hicolor/symbolic/apps/{{app_id}}-symbolic.svg"
+    update-desktop-database -q "{{datadir}}/applications" || true
+    gtk4-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || gtk-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || true
 
 # Make Frame the default for every kind of picture it opens, for the current user.
 set-default:
     xdg-mime default {{app_id}}.desktop {{mime_types}}
     @echo "image/jpeg -> $(xdg-mime query default image/jpeg)"
+
+# Remove build artifacts.
+clean:
+    cargo clean

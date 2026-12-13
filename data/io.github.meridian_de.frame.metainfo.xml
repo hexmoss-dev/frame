@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.meridian_de.frame</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Frame</name>
+  <name xml:lang="uk">Frame</name>
+  <summary>Look at pictures</summary>
+  <summary xml:lang="uk">Переглядайте зображення</summary>
+  <description>
+    <p>Frame is the picture viewer of the Meridian desktop. It shows one picture at a time and steps through the others in its folder in natural name order, decoding every file inside the sandboxed meridian-picture-loader helper.</p>
+    <p xml:lang="uk">Frame — переглядач зображень робочого столу Meridian. Він показує по одному зображенню та перемикається між іншими в теці в природному порядку назв, декодуючи кожен файл в ізольованому процесі meridian-picture-loader.</p>
+    <ul>
+      <li>Reads PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL, and SVG, plus HEIC and AVIF when libde265 and libdav1d are installed, including animated GIF, WebP, and PNG</li>
+      <li xml:lang="uk">Підтримує PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL і SVG, а також HEIC та AVIF за наявності libde265 і libdav1d, зокрема анімовані GIF, WebP і PNG</li>
+      <li>Decodes at the displayed size and loads full resolution on zoom while reading adjacent pictures ahead</li>
+      <li xml:lang="uk">Декодує зображення в розмірі вікна й підвантажує повну роздільність під час наближення, заздалегідь готуючи сусідні файли</li>
+      <li>Zooms and pans with the scroll wheel, touchpad pinch, touch gestures, keyboard shortcuts, and double-click toggle between fit and actual size</li>
+      <li xml:lang="uk">Масштабування й переміщення коліщатком, жестами на сенсорній панелі чи екрані, клавіатурою та подвійним клацанням між повним виглядом і реальним розміром</li>
+      <li>Lossless rotate and flip written directly to EXIF orientation for JPEG, PNG, and TIFF, and to container transform properties for HEIC and AVIF</li>
+      <li xml:lang="uk">Поворот і віддзеркалення без втрат через орієнтацію EXIF для JPEG, PNG і TIFF та властивості контейнера для HEIC і AVIF</li>
+      <li>Details sidebar showing dimensions, file size, dates, folder, and camera EXIF metadata, plus trash with undo, copy, open with, and set as wallpaper</li>
+      <li xml:lang="uk">Бічна панель подробиць із розмірами, обсягом, датами, текою та EXIF-даними камери, а також переміщення в смітник зі скасуванням, копіювання, відкриття в іншій програмі та встановлення як шпалер</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.meridian_de.frame.desktop</launchable>
+  <replaces>
+    <id>org.meridian.Frame</id>
+  </replaces>
+  <url type="homepage">https://github.com/meridian-de/frame</url>
+  <url type="bugtracker">https://github.com/meridian-de/frame/issues</url>
+  <url type="vcs-browser">https://github.com/meridian-de/frame</url>
+  <developer id="io.github.meridian_de">
+    <name>sachesi</name>
+    <name xml:lang="uk">sachesi</name>
+  </developer>
+  <branding>
+    <color type="primary" scheme_preference="light">#f0d3c2</color>
+    <color type="primary" scheme_preference="dark">#8c4328</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>frame</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-12-13">
+      <description>
+        <p>First standalone release of Frame for the Meridian desktop on meridian-toolkit 0.2.1 with sandboxed picture decoding, natural folder browsing, zoom and pan, fullscreen viewing, details sidebar, lossless EXIF and HEIF rotation, file actions, and English and Ukrainian localization.</p>
+        <p xml:lang="uk">Перший окремий випуск Frame для робочого столу Meridian на базі meridian-toolkit 0.2.1 з ізольованим декодуванням зображень, переглядом теки в природному порядку, масштабуванням і переміщенням, повноекранним режимом, панеллю подробиць, поворотом без втрат для EXIF та HEIF, діями з файлами й українською та англійською локалізацією.</p>
+      </description>
+    </release>
+  </releases>
+</component>

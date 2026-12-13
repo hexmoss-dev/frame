@@ -28,7 +28,7 @@ use crate::{
     zoom::{Shown, Zoom},
 };
 
-const ID: &str = "org.meridian.Frame";
+const ID: &str = "io.github.meridian_de.frame";
 /// How far a whole picture is dragged aside to go on to the one beside it.
 const TURN: f32 = 80.0;
 /// How much a notch of the wheel zooms, and a touchpad's pixel with Ctrl
@@ -62,10 +62,16 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .init();
-    let about = about!()
-        .icon("image-x-generic")
+    let about = About::default()
+        .icon(ID)
         .name("Frame")
-        .developer("Meridian");
+        .version(env!("CARGO_PKG_VERSION"))
+        .developer("sachesi")
+        .website("https://github.com/meridian-de/frame")
+        .issues("https://github.com/meridian-de/frame/issues")
+        .license("GPL-3.0-or-later")
+        .copyright("© sachesi")
+        .comments("Look at pictures");
     Program::new(ID)
         .name("Frame")
         .size(960, 680)
