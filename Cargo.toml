@@ -4,7 +4,9 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-or-later"
-description = "A picture viewer"
+description = "Picture viewer of the Meridian desktop"
+repository = "https://github.com/meridian-de/frame"
+readme = "README.md"
 
 [[bin]]
 name = "frame"
@@ -14,19 +16,21 @@ path = "src/main.rs"
 blocking = "1.6"
 crc32fast = "1"
 kamadak-exif = "0.6"
-meridian-desktop = "0.1.2"
-meridian-files = "0.1.2"
-meridian-picture = "0.1.2"
-meridian-time = "0.1.2"
-meridian-toolkit = "0.1.2"
+meridian-desktop = "0.2.1"
+meridian-files = "0.2.1"
+meridian-i18n = "0.2.1"
+meridian-picture = "0.2.1"
+meridian-time = "0.2.1"
+meridian-toolkit = "0.2.1"
 tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dev-dependencies]
 async-io = "2.6"
+fluent-syntax = "0.12"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
-meridian-toolkit = { version = "0.1.2", features = ["testing"] }
+meridian-toolkit = { version = "0.2.1", features = ["testing"] }
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -43,7 +47,14 @@ cast_possible_truncation = "allow"
 cast_precision_loss = "allow"
 cast_sign_loss = "allow"
 
+[profile.dev]
+debug = "line-tables-only"
+
 # Dependencies run optimized in a debug build, the toolkit and picture crates
 # among them, while Frame itself still builds fast.
 [profile.dev.package."*"]
 opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
