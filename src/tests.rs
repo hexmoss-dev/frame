@@ -571,3 +571,22 @@ fn home_and_end_shortcuts_jump_to_first_and_last_picture() {
     assert!(frame.shows("1.png"), "{:?}", frame.texts());
     assert!(frame.shows("1 of 3"));
 }
+
+#[test]
+fn open_targets_opens_the_first_local_path_and_ignores_uris() {
+    use meridian_toolkit::OpenTarget;
+
+    let targets = [
+        OpenTarget::Uri("https://example.com/photo.png".to_owned()),
+        OpenTarget::Path(PathBuf::from("/tmp/first.png")),
+        OpenTarget::Path(PathBuf::from("/tmp/second.png")),
+    ];
+    let messages = super::open_targets(&targets);
+    assert_eq!(messages.len(), 1);
+    assert!(matches!(&messages[0], Message::Open(path) if path == Path::new("/tmp/first.png")));
+
+    assert!(
+        super::open_targets(&[OpenTarget::Uri("https://example.com/a.png".to_owned())]).is_empty()
+    );
+    assert!(super::open_targets(&[]).is_empty());
+}

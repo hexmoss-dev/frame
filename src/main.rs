@@ -85,14 +85,20 @@ fn main() -> ExitCode {
         .size(960, 680)
         .min_size(360, 300)
         .about(about)
-        .on_arguments(|arguments| {
-            (arguments.iter())
-                .find_map(|argument| folder::path_of(argument))
-                .map(Message::Open)
-                .into_iter()
-                .collect()
-        })
+        .on_open(open_targets)
         .run_on(|sender, display| Frame::new(sender, Some(display.clone())))
+}
+
+fn open_targets(targets: &[OpenTarget]) -> Vec<Message> {
+    targets
+        .iter()
+        .find_map(|target| match target {
+            OpenTarget::Path(path) => Some(path.clone()),
+            OpenTarget::Uri(_) => None,
+        })
+        .map(Message::Open)
+        .into_iter()
+        .collect()
 }
 
 #[derive(Clone)]
