@@ -1,0 +1,77 @@
+# Ukrainian translation for Frame.
+
+translator-credits = sachesi
+about-summary = Переглядайте зображення
+
+window-title = { $name } — Frame
+picture-accessible-name = Зображення
+picture-position = { $current } із { $total }
+
+dialog-open-picture = Відкрити зображення
+filter-pictures = Зображення
+
+menu-open = Відкрити…
+menu-open-with = Відкрити за допомогою
+
+action-previous-picture = Попереднє зображення
+action-next-picture = Наступне зображення
+action-fullscreen = Повний екран
+action-leave-fullscreen = Вийти з повного екрана
+action-copy = Копіювати
+action-rotate-left = Повернути ліворуч
+action-rotate-right = Повернути праворуч
+action-flip-horizontally = Віддзеркалити горизонтально
+action-flip-vertically = Віддзеркалити вертикально
+action-set-wallpaper = Встановити як шпалери
+action-move-to-trash = Перемістити до смітника
+action-undo = Скасувати
+
+shortcut-open = Відкрити
+shortcut-first-picture = Перше зображення
+shortcut-last-picture = Останнє зображення
+shortcut-zoom-in = Збільшити
+shortcut-zoom-out = Зменшити
+shortcut-whole-picture = Умістити зображення
+shortcut-actual-size = Реальний розмір
+
+empty-no-picture-title = Зображення не відкрито
+empty-no-picture-description = Відкрийте зображення, щоб переглядати його та інші в тій самій теці.
+empty-unreadable-title = Не вдалося відкрити зображення
+empty-unreadable-description = Цей файл може бути пошкоджений або мати непідтримуваний формат.
+
+toast-no-pictures-in-folder = У теці «{ $name }» немає зображень
+toast-cannot-choose-picture = Не вдалося вибрати зображення: { $error }
+toast-picture-copied = Зображення скопійовано
+toast-moved-to-trash = «{ $name }» переміщено до смітника
+toast-cannot-trash = Не вдалося перемістити «{ $name }» до смітника
+toast-wallpaper-set = Встановлено як шпалери
+toast-cannot-set-wallpaper = Не вдалося встановити «{ $name }» як шпалери
+toast-cannot-rotate = Не вдалося повернути «{ $name }»
+toast-cannot-restore = Не вдалося повернути зображення зі смітника
+
+detail-dimensions = Розміри
+detail-dimensions-value =
+    { $height ->
+        [one] { $width } × { $height } піксель
+        [few] { $width } × { $height } пікселі
+        [many] { $width } × { $height } пікселів
+       *[other] { $width } × { $height } пікселів
+    }
+detail-size = Розмір
+detail-modified = Змінено
+detail-taken = Знято
+detail-camera = Камера
+detail-lens = Об’єктив
+detail-exposure = Експозиція
+detail-folder = Тека
+
+size-bytes =
+    { $count ->
+        [one] { $count } байт
+        [few] { $count } байти
+        [many] { $count } байтів
+       *[other] { $count } байтів
+    }
+size-kb = { $value } кБ
+size-mb = { $value } МБ
+size-gb = { $value } ГБ

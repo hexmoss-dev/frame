@@ -4,6 +4,7 @@
 mod decoded;
 mod details;
 mod folder;
+mod i18n;
 mod openers;
 mod orientation;
 mod zoom;
@@ -62,6 +63,12 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .init();
+    let translators = tr!("translator-credits");
+    let translators = if translators == "translator-credits" {
+        String::new()
+    } else {
+        translators
+    };
     let about = About::default()
         .icon(ID)
         .name("Frame")
@@ -71,7 +78,8 @@ fn main() -> ExitCode {
         .issues("https://github.com/meridian-de/frame/issues")
         .license("GPL-3.0-or-later")
         .copyright("© sachesi")
-        .comments("Look at pictures");
+        .comments(tr!("about-summary"))
+        .translators(translators);
     Program::new(ID)
         .name("Frame")
         .size(960, 680)
@@ -714,7 +722,7 @@ impl Frame {
                 self.listing = None;
                 if pictures.is_empty() {
                     self.sender
-                        .toast(format!("No pictures in “{}”", name(&folder)));
+                        .toast(tr!("toast-no-pictures-in-folder", name = name(&folder)));
                 } else {
                     self.folder = pictures;
                     self.at = 0;
@@ -723,7 +731,8 @@ impl Frame {
             }
             Message::Choose => {
                 self.choosing = Some(self.sender.spawn(async {
-                    let asked = files::Asked::new("Open Picture").filter("Pictures", ["image/*"]);
+                    let asked = files::Asked::new(tr!("dialog-open-picture"))
+                        .filter(tr!("filter-pictures"), ["image/*"]);
                     match files::open(asked).await {
                         Ok(chosen) => Message::Chosen(Ok(chosen.into_iter().next())),
                         Err(error) => {
@@ -740,7 +749,7 @@ impl Frame {
                     Ok(None) => return false,
                     Err(error) => self
                         .sender
-                        .toast(format!("Cannot choose a picture: {error}")),
+                        .toast(tr!("toast-cannot-choose-picture", error = error)),
                 }
             }
             Message::Listed(path, folder) => {
@@ -883,7 +892,7 @@ impl Frame {
                 if let (Some(path), Some(display)) = (self.current(), &self.display) {
                     let uri = meridian_desktop::exec::uri_of_path(path);
                     display.copy_files(vec![uri], false);
-                    self.sender.toast("Picture copied");
+                    self.sender.toast(tr!("toast-picture-copied"));
                 }
             }
             Message::Trash => {
@@ -902,15 +911,15 @@ impl Frame {
                 Ok(went) => {
                     self.trashed(&path);
                     self.sender.toast_action(
-                        format!("“{}” moved to Trash", name(&path)),
-                        "Undo",
+                        tr!("toast-moved-to-trash", name = name(&path)),
+                        tr!("action-undo"),
                         Message::PutBack(went),
                     );
                 }
                 Err(error) => {
                     tracing::warn!("{error}");
                     self.sender
-                        .toast(format!("Cannot move “{}” to Trash", name(&path)));
+                        .toast(tr!("toast-cannot-trash", name = name(&path)));
                 }
             },
             Message::PutBack(went) => {
@@ -944,12 +953,12 @@ impl Frame {
             Message::WallpaperSet(path, set) => {
                 self.wallpapering = None;
                 match set {
-                    Ok(true) => self.sender.toast("Set as wallpaper"),
+                    Ok(true) => self.sender.toast(tr!("toast-wallpaper-set")),
                     Ok(false) => {}
                     Err(error) => {
                         tracing::warn!("cannot set {} as the wallpaper: {error}", path.display());
                         self.sender
-                            .toast(format!("Cannot set “{}” as the wallpaper", name(&path)));
+                            .toast(tr!("toast-cannot-set-wallpaper", name = name(&path)));
                     }
                 }
             }
@@ -969,7 +978,7 @@ impl Frame {
                         tracing::warn!("cannot turn {}: {error}", path.display());
                         self.turns.retain(|(waiting, _)| *waiting != path);
                         self.sender
-                            .toast(format!("Cannot rotate “{}”", name(&path)));
+                            .toast(tr!("toast-cannot-rotate", name = name(&path)));
                     }
                 }
                 self.write_turn();
@@ -978,7 +987,7 @@ impl Frame {
                 Ok(path) => self.returned(path),
                 Err(error) => {
                     tracing::warn!("{error}");
-                    self.sender.toast("Cannot put the picture back");
+                    self.sender.toast(tr!("toast-cannot-restore"));
                 }
             },
         }
@@ -1004,7 +1013,7 @@ impl App for Frame {
         let resting = self.resting && fullscreen;
         let window_title = self.current().map_or_else(
             || "Frame".to_owned(),
-            |path| format!("{} - Frame", name(path)),
+            |path| tr!("window-title", name = name(path)),
         );
         let body = Body::page(self.page(cx, resting))
             .window_title(window_title)
@@ -1061,7 +1070,7 @@ impl Frame {
             .on_tap(Message::Tapped)
             .on_drop(dropped)
             .role(Role::Group)
-            .accessible_name("Picture")
+            .accessible_name(tr!("picture-accessible-name"))
             .cursor(if resting {
                 Cursor::Hidden
             } else {
@@ -1081,26 +1090,30 @@ impl Frame {
         if let Some(path) = self.current() {
             page = page.title(name(path));
             if self.folder.len() > 1 {
-                page = page.subtitle(format!("{} of {}", self.at + 1, self.folder.len()));
+                page = page.subtitle(tr!(
+                    "picture-position",
+                    current = self.at + 1,
+                    total = self.folder.len()
+                ));
             }
         }
         if self.current().is_some() || fullscreen {
             page = page
                 .action(
-                    icon_button("go-previous-symbolic", "Previous Picture")
+                    icon_button("go-previous-symbolic", tr!("action-previous-picture"))
                         .enabled(self.at > 0)
                         .on_press(Message::Step(-1)),
                 )
                 .action(
-                    icon_button("go-next-symbolic", "Next Picture")
+                    icon_button("go-next-symbolic", tr!("action-next-picture"))
                         .enabled(self.at + 1 < self.folder.len())
                         .on_press(Message::Step(1)),
                 )
                 .action(if fullscreen {
-                    icon_button("view-restore-symbolic", "Leave Fullscreen")
+                    icon_button("view-restore-symbolic", tr!("action-leave-fullscreen"))
                         .on_press(Message::Fullscreen(false))
                 } else {
-                    icon_button("view-fullscreen-symbolic", "Fullscreen")
+                    icon_button("view-fullscreen-symbolic", tr!("action-fullscreen"))
                         .on_press(Message::Fullscreen(true))
                 });
         }
@@ -1108,35 +1121,35 @@ impl Frame {
     }
 
     fn shortcuts(&self) -> Vec<ShortcutSection> {
-        let keys = |label: &str, bindings: &[&str]| {
+        let keys = |label: String, bindings: &[&str]| {
             (
-                label.to_owned(),
+                label,
                 bindings.iter().map(|key| (*key).to_owned()).collect(),
             )
         };
-        let mut items = vec![keys("Open", &["<Control>o"])];
+        let mut items = vec![keys(tr!("shortcut-open"), &["<Control>o"])];
         if self.current().is_some() {
-            items.push(keys("Copy", &["<Control>c"]));
+            items.push(keys(tr!("action-copy"), &["<Control>c"]));
             if self.turnable() {
-                items.push(keys("Rotate Right", &["<Control>r"]));
-                items.push(keys("Rotate Left", &["<Control><Shift>r"]));
+                items.push(keys(tr!("action-rotate-right"), &["<Control>r"]));
+                items.push(keys(tr!("action-rotate-left"), &["<Control><Shift>r"]));
             }
             items.extend([
-                keys("Move to Trash", &["Delete"]),
-                keys("Next Picture", &["Right", "Page_Down"]),
-                keys("Previous Picture", &["Left", "Page_Up"]),
-                keys("First Picture", &["Home"]),
-                keys("Last Picture", &["End"]),
+                keys(tr!("action-move-to-trash"), &["Delete"]),
+                keys(tr!("action-next-picture"), &["Right", "Page_Down"]),
+                keys(tr!("action-previous-picture"), &["Left", "Page_Up"]),
+                keys(tr!("shortcut-first-picture"), &["Home"]),
+                keys(tr!("shortcut-last-picture"), &["End"]),
             ]);
             if self.is_readable() {
                 items.extend([
-                    keys("Zoom In", &["plus", "<Control>plus"]),
-                    keys("Zoom Out", &["minus", "<Control>minus"]),
-                    keys("Whole Picture", &["0", "<Control>0"]),
-                    keys("Actual Size", &["1"]),
+                    keys(tr!("shortcut-zoom-in"), &["plus", "<Control>plus"]),
+                    keys(tr!("shortcut-zoom-out"), &["minus", "<Control>minus"]),
+                    keys(tr!("shortcut-whole-picture"), &["0", "<Control>0"]),
+                    keys(tr!("shortcut-actual-size"), &["1"]),
                 ]);
             }
-            items.push(keys("Fullscreen", &["F11"]));
+            items.push(keys(tr!("action-fullscreen"), &["F11"]));
         }
         vec![ShortcutSection {
             title: "Frame".to_owned(),
@@ -1146,7 +1159,7 @@ impl Frame {
 
     /// The window menu's own sections.
     fn menu(&self) -> Vec<Vec<MenuItem<Message>>> {
-        let mut file_section = vec![MenuItem::new("Open…", Message::Choose)];
+        let mut file_section = vec![MenuItem::new(tr!("menu-open"), Message::Choose)];
         if self.current().is_none() {
             return vec![file_section];
         }
@@ -1154,20 +1167,35 @@ impl Frame {
             let apps: Vec<_> = (self.openers.iter())
                 .map(|app| MenuItem::new(app.name.clone(), Message::OpenWith(app.id.clone())))
                 .collect();
-            file_section.push(MenuItem::submenu("Open With", [apps]));
+            file_section.push(MenuItem::submenu(tr!("menu-open-with"), [apps]));
         }
         let turnable = self.turnable();
         let transform_section = vec![
-            MenuItem::new("Rotate Left", Message::Turn(Turn::Anticlockwise)).enabled(turnable),
-            MenuItem::new("Rotate Right", Message::Turn(Turn::Clockwise)).enabled(turnable),
-            MenuItem::new("Flip Horizontally", Message::Turn(Turn::Horizontally)).enabled(turnable),
-            MenuItem::new("Flip Vertically", Message::Turn(Turn::Vertically)).enabled(turnable),
+            MenuItem::new(
+                tr!("action-rotate-left"),
+                Message::Turn(Turn::Anticlockwise),
+            )
+            .enabled(turnable),
+            MenuItem::new(tr!("action-rotate-right"), Message::Turn(Turn::Clockwise))
+                .enabled(turnable),
+            MenuItem::new(
+                tr!("action-flip-horizontally"),
+                Message::Turn(Turn::Horizontally),
+            )
+            .enabled(turnable),
+            MenuItem::new(
+                tr!("action-flip-vertically"),
+                Message::Turn(Turn::Vertically),
+            )
+            .enabled(turnable),
         ];
         let share_section = vec![
-            MenuItem::new("Copy", Message::Copy),
-            MenuItem::new("Set as Wallpaper", Message::SetWallpaper).enabled(self.is_readable()),
+            MenuItem::new(tr!("action-copy"), Message::Copy),
+            MenuItem::new(tr!("action-set-wallpaper"), Message::SetWallpaper)
+                .enabled(self.is_readable()),
         ];
-        let trash_section = vec![MenuItem::new("Move to Trash", Message::Trash).destructive()];
+        let trash_section =
+            vec![MenuItem::new(tr!("action-move-to-trash"), Message::Trash).destructive()];
         vec![
             file_section,
             transform_section,
@@ -1179,16 +1207,16 @@ impl Frame {
     /// What the picture's room shows: the picture, or what stands for it.
     fn content(&self) -> View<Message> {
         let Some(path) = self.current() else {
-            return empty_state("image-x-generic-symbolic", "No Picture Open")
-                .description("Open a picture to see it and the others in its folder.")
-                .action("Open…", Message::Choose)
+            return empty_state("image-x-generic-symbolic", tr!("empty-no-picture-title"))
+                .description(tr!("empty-no-picture-description"))
+                .action(tr!("menu-open"), Message::Choose)
                 .into();
         };
         match self.pictures.get(path) {
             None => spinner().center(),
             Some(Picture::Unreadable) => {
-                empty_state("image-missing-symbolic", "Picture Cannot Be Opened")
-                    .description("This file may be damaged or in an unsupported format.")
+                empty_state("image-missing-symbolic", tr!("empty-unreadable-title"))
+                    .description(tr!("empty-unreadable-description"))
                     .into()
             }
             Some(Picture::Read { frames, .. }) => {
@@ -1237,22 +1265,30 @@ impl Frame {
         let mut file = Vec::new();
         if let Some(Picture::Read { own, .. }) = self.pictures.get(path) {
             file.push(detail(
-                "Dimensions",
-                format!("{} × {} pixels", own.0, own.1),
+                tr!("detail-dimensions"),
+                tr!("detail-dimensions-value", width = own.0, height = own.1),
             ));
         }
         let mut camera = Vec::new();
         if let Some((_, details)) = self.details.as_ref().filter(|(read, _)| read == path) {
-            file.push(detail("Size", details::size(details.bytes)));
-            file.extend((details.modified).map(|at| detail("Modified", details::written(at))));
-            camera.extend((details.taken).map(|at| detail("Taken", details::written(at))));
-            camera.extend((details.camera.clone()).map(|camera| detail("Camera", camera)));
-            camera.extend((details.lens.clone()).map(|lens| detail("Lens", lens)));
-            camera.extend((details.exposure.clone()).map(|exposure| detail("Exposure", exposure)));
+            file.push(detail(tr!("detail-size"), details::size(details.bytes)));
+            file.extend(
+                (details.modified).map(|at| detail(tr!("detail-modified"), details::written(at))),
+            );
+            camera.extend(
+                (details.taken).map(|at| detail(tr!("detail-taken"), details::written(at))),
+            );
+            camera.extend(
+                (details.camera.clone()).map(|camera| detail(tr!("detail-camera"), camera)),
+            );
+            camera.extend((details.lens.clone()).map(|lens| detail(tr!("detail-lens"), lens)));
+            camera.extend(
+                (details.exposure.clone()).map(|exposure| detail(tr!("detail-exposure"), exposure)),
+            );
         }
         file.extend(
             path.parent()
-                .map(|folder| detail("Folder", details::folder_display(folder))),
+                .map(|folder| detail(tr!("detail-folder"), details::folder_display(folder))),
         );
         let content = col![
             label(name(path))
@@ -1279,7 +1315,7 @@ impl Frame {
 }
 
 /// `value` under its `title`, as the details show it.
-fn detail(title: &str, value: String) -> View<Message> {
+fn detail(title: String, value: String) -> View<Message> {
     col![
         label(title)
             .font(Font::SMALL)

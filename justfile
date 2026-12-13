@@ -22,6 +22,8 @@ datadir := destdir + prefix + "/share"
 release := "target/release"
 # The kinds of picture Frame opens, as its desktop file lists them.
 mime_types := `sed -n 's/^MimeType=//p' data/io.github.meridian_de.frame.desktop | tr ';' ' '`
+# English is built in; each other language is read from the data folders.
+translations := `(ls locale/*/frame.ftl | grep -v /en-US/ || true) | paste -sd' ' -`
 
 default:
     @just --list
@@ -34,9 +36,9 @@ build:
 build-debug:
     cargo build --locked
 
-# Run the debug build uninstalled: just run [PATH]
-run *args:
-    cargo run --locked -- {{args}}
+# Run the debug build uninstalled with translations from locale/: just run [PATH]
+run *args: build-debug
+    XDG_DATA_DIRS="$PWD:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" target/debug/{{crate}} {{args}}
 
 # Formatting, clippy, desktop entry, and metainfo validation.
 check:
@@ -57,6 +59,7 @@ install:
     install -Dm644 data/{{app_id}}.metainfo.xml "{{datadir}}/metainfo/{{app_id}}.metainfo.xml"
     install -Dm644 data/icons/hicolor/scalable/apps/{{app_id}}.svg "{{datadir}}/icons/hicolor/scalable/apps/{{app_id}}.svg"
     install -Dm644 data/icons/hicolor/symbolic/apps/{{app_id}}-symbolic.svg "{{datadir}}/icons/hicolor/symbolic/apps/{{app_id}}-symbolic.svg"
+    for file in {{translations}}; do install -Dm644 "$file" "{{datadir}}/$file"; done
     # A staged install (DESTDIR) leaves cache updates to the package manager's triggers.
     [ -n "{{destdir}}" ] || update-desktop-database -q "{{datadir}}/applications" || true
     [ -n "{{destdir}}" ] || gtk4-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || gtk-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || true
@@ -67,6 +70,7 @@ uninstall:
     rm -f "{{bindir}}/{{crate}}"
     rm -f "{{datadir}}/applications/{{app_id}}.desktop" "{{datadir}}/applications/org.meridian.Frame.desktop" "{{datadir}}/metainfo/{{app_id}}.metainfo.xml"
     rm -f "{{datadir}}/icons/hicolor/scalable/apps/{{app_id}}.svg" "{{datadir}}/icons/hicolor/symbolic/apps/{{app_id}}-symbolic.svg"
+    for file in {{translations}}; do rm -f "{{datadir}}/$file"; done
     update-desktop-database -q "{{datadir}}/applications" || true
     gtk4-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || gtk-update-icon-cache -qtf "{{datadir}}/icons/hicolor" || true
 

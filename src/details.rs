@@ -6,6 +6,8 @@ use std::{fs::File, io::BufReader, path::Path, time::SystemTime};
 use exif::{In, Reader, Tag, Value};
 use meridian_time::{Clock, Written, ZonedDateTime, civil};
 
+use crate::tr;
+
 /// What is known of a picture beyond its pixels; what its file does not
 /// say is none.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -132,20 +134,21 @@ pub fn written(at: civil::DateTime) -> String {
 
 /// `bytes` as a size a person reads: kB, MB and GB by powers of 1000.
 pub fn size(bytes: u64) -> String {
-    const UNITS: [&str; 3] = ["kB", "MB", "GB"];
-    if bytes == 1 {
-        return "1 byte".to_owned();
-    }
     if bytes < 1000 {
-        return format!("{bytes} bytes");
+        return tr!("size-bytes", count = bytes);
     }
     let mut value = bytes as f64 / 1000.0;
     let mut unit = 0;
-    while value >= 1000.0 && unit + 1 < UNITS.len() {
+    while value >= 1000.0 && unit < 2 {
         value /= 1000.0;
         unit += 1;
     }
-    format!("{} {}", trimmed(value), UNITS[unit])
+    let formatted = trimmed(value);
+    match unit {
+        0 => tr!("size-kb", value = formatted),
+        1 => tr!("size-mb", value = formatted),
+        _ => tr!("size-gb", value = formatted),
+    }
 }
 
 /// `path` with `home` abbreviated to `~` when `path` lies inside it.

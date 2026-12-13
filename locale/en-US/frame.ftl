@@ -1,0 +1,69 @@
+# English strings for Frame.
+
+translator-credits = translator-credits
+about-summary = Look at pictures
+
+window-title = { $name } - Frame
+picture-accessible-name = Picture
+picture-position = { $current } of { $total }
+
+dialog-open-picture = Open Picture
+filter-pictures = Pictures
+
+menu-open = Open…
+menu-open-with = Open With
+
+action-previous-picture = Previous Picture
+action-next-picture = Next Picture
+action-fullscreen = Fullscreen
+action-leave-fullscreen = Leave Fullscreen
+action-copy = Copy
+action-rotate-left = Rotate Left
+action-rotate-right = Rotate Right
+action-flip-horizontally = Flip Horizontally
+action-flip-vertically = Flip Vertically
+action-set-wallpaper = Set as Wallpaper
+action-move-to-trash = Move to Trash
+action-undo = Undo
+
+shortcut-open = Open
+shortcut-first-picture = First Picture
+shortcut-last-picture = Last Picture
+shortcut-zoom-in = Zoom In
+shortcut-zoom-out = Zoom Out
+shortcut-whole-picture = Whole Picture
+shortcut-actual-size = Actual Size
+
+empty-no-picture-title = No Picture Open
+empty-no-picture-description = Open a picture to see it and the others in its folder.
+empty-unreadable-title = Picture Cannot Be Opened
+empty-unreadable-description = This file may be damaged or in an unsupported format.
+
+toast-no-pictures-in-folder = No pictures in “{ $name }”
+toast-cannot-choose-picture = Cannot choose a picture: { $error }
+toast-picture-copied = Picture copied
+toast-moved-to-trash = “{ $name }” moved to Trash
+toast-cannot-trash = Cannot move “{ $name }” to Trash
+toast-wallpaper-set = Set as wallpaper
+toast-cannot-set-wallpaper = Cannot set “{ $name }” as the wallpaper
+toast-cannot-rotate = Cannot rotate “{ $name }”
+toast-cannot-restore = Cannot put the picture back
+
+detail-dimensions = Dimensions
+detail-dimensions-value = { $width } × { $height } pixels
+detail-size = Size
+detail-modified = Modified
+detail-taken = Taken
+detail-camera = Camera
+detail-lens = Lens
+detail-exposure = Exposure
+detail-folder = Folder
+
+size-bytes =
+    { $count ->
+        [one] { $count } byte
+       *[other] { $count } bytes
+    }
+size-kb = { $value } kB
+size-mb = { $value } MB
+size-gb = { $value } GB
