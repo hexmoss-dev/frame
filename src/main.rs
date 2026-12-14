@@ -93,10 +93,13 @@ fn open_targets(targets: &[OpenTarget]) -> Vec<Message> {
     targets
         .iter()
         .find_map(|target| match target {
-            OpenTarget::Path(path) => Some(path.clone()),
+            OpenTarget::Path(path) => Some(if path.is_dir() {
+                Message::OpenFolder(path.clone())
+            } else {
+                Message::Open(path.clone())
+            }),
             OpenTarget::Uri(_) => None,
         })
-        .map(Message::Open)
         .into_iter()
         .collect()
 }
@@ -476,8 +479,8 @@ impl Frame {
         let (width, height) = self.room();
         let screen = self.screen.get();
         let cover = (
-            (width * screen).ceil() as u32,
-            (height * screen).ceil() as u32,
+            ((width * screen).ceil() as u32).max(1),
+            ((height * screen).ceil() as u32).max(1),
         );
         let read = path.clone();
         let task = self.sender.spawn(async move {
@@ -505,6 +508,10 @@ impl Frame {
     fn take_read(&mut self, path: PathBuf, read: Result<Arc<Decoded>, String>) {
         self.reading.remove(&path);
         let picture = match read {
+            Ok(decoded) if decoded.frames.is_empty() => {
+                tracing::warn!("cannot read {}: no frames decoded", path.display());
+                Picture::Unreadable
+            }
             Ok(decoded) => Picture::Read {
                 own: decoded.own,
                 size: decoded.size,
@@ -1039,6 +1046,7 @@ impl App for Frame {
             .shortcut("plus", Message::ZoomBy(KEY_ZOOM))
             .shortcut("<Control>plus", Message::ZoomBy(KEY_ZOOM))
             .shortcut("equal", Message::ZoomBy(KEY_ZOOM))
+            .shortcut("<Control>equal", Message::ZoomBy(KEY_ZOOM))
             .shortcut("minus", Message::ZoomBy(1.0 / KEY_ZOOM))
             .shortcut("<Control>minus", Message::ZoomBy(1.0 / KEY_ZOOM))
             .shortcut("0", Message::Whole)

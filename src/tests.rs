@@ -589,4 +589,35 @@ fn open_targets_opens_the_first_local_path_and_ignores_uris() {
         super::open_targets(&[OpenTarget::Uri("https://example.com/a.png".to_owned())]).is_empty()
     );
     assert!(super::open_targets(&[]).is_empty());
+
+    let folder = tempfile::tempdir().unwrap();
+    let dir_messages = super::open_targets(&[OpenTarget::Path(folder.path().to_owned())]);
+    assert_eq!(dir_messages.len(), 1);
+    assert!(matches!(&dir_messages[0], Message::OpenFolder(path) if path == folder.path()));
+}
+
+#[test]
+fn control_equal_zooms_in_and_empty_decode_stays_unreadable() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "large.png", (2400, 1800));
+    let mut frame = opened(&path);
+    let whole = zoom_scale(&frame);
+
+    frame.shortcut("<Control>equal");
+    assert!(
+        zoom_scale(&frame) > whole * 1.4,
+        "Ctrl+= should zoom in: {} vs {whole}",
+        zoom_scale(&frame)
+    );
+
+    frame.send(Message::Read(
+        path,
+        Ok(std::sync::Arc::new(crate::decoded::Decoded {
+            own: (0, 0),
+            size: (0, 0),
+            drawing: false,
+            frames: Vec::new(),
+        })),
+    ));
+    assert!(frame.shows("Picture Cannot Be Opened"));
 }

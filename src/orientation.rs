@@ -205,7 +205,7 @@ fn png(bytes: &[u8], turn: Turn) -> io::Result<Vec<u8>> {
                 let tiff = turned_tiff(data, turn)?;
                 return Ok([&bytes[..at], &chunk(*b"eXIf", &tiff)?, &bytes[end..]].concat());
             }
-            b"IDAT" | b"IEND" => break,
+            b"IEND" => break,
             _ => {}
         }
         at = end;
@@ -369,5 +369,36 @@ mod tests {
         for value in 1..=8 {
             assert_eq!(u32::from(Orientation::of_exif(value).exif()), value);
         }
+    }
+
+    #[test]
+    fn png_exif_chunk_after_idat_is_updated_in_place_without_duplicates() {
+        let mut base = Vec::new();
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut base),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let iend = base.len() - 12;
+        let exif = super::chunk(*b"eXIf", &super::new_tiff(Orientation::UPRIGHT).unwrap()).unwrap();
+        let with_trailing_exif = [&base[..iend], &exif, &base[iend..]].concat();
+
+        let turned = super::png(&with_trailing_exif, Turn::Clockwise).unwrap();
+        let mut exif_chunks = 0;
+        let mut at = 8;
+        let mut orientation = None;
+        while let Some(head) = turned.get(at..at + 8) {
+            let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            let kind = &head[4..8];
+            let data = &turned[at + 8..at + 8 + length];
+            if kind == b"eXIf" {
+                exif_chunks += 1;
+                orientation = Some(super::orientation_of(data).exif());
+            }
+            at += 12 + length;
+        }
+        assert_eq!(exif_chunks, 1);
+        assert_eq!(orientation, Some(6));
     }
 }

@@ -36,9 +36,9 @@ build:
 build-debug:
     cargo build --locked
 
-# Run the debug build uninstalled with translations from locale/: just run [PATH]
+# Run the debug build uninstalled with translations and icons from this tree: just run [PATH]
 run *args: build-debug
-    XDG_DATA_DIRS="$PWD:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" target/debug/{{crate}} {{args}}
+    XDG_DATA_DIRS="$PWD:$PWD/data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" target/debug/{{crate}} {{args}}
 
 # Formatting, clippy, desktop entry, and metainfo validation.
 check:
