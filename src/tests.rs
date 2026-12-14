@@ -621,3 +621,83 @@ fn control_equal_zooms_in_and_empty_decode_stays_unreadable() {
     ));
     assert!(frame.shows("Picture Cannot Be Opened"));
 }
+
+#[test]
+fn drop_hover_toggles_concentric_halo_and_clears_after_drop() {
+    use super::DropState;
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "drop.png", (40, 30));
+    let mut frame = AppDriver::new(|sender| Frame::new(sender, None));
+    assert_eq!(frame.with(|app| app.drop_state), DropState::Idle);
+
+    frame.send(Message::DropHover(Some((120.0, 120.0))));
+    assert_eq!(frame.with(|app| app.drop_state), DropState::Hovering);
+
+    let mut unit = Frame::new(frame.sender(), None);
+    assert!(meridian_toolkit::App::update_changed(
+        &mut unit,
+        Message::DropHover(Some((120.0, 120.0))),
+    ));
+    assert!(
+        !meridian_toolkit::App::update_changed(&mut unit, Message::DropHover(Some((140.0, 150.0)))),
+        "repeated hover motion inside the drop target must not rebuild body"
+    );
+
+    let uri = meridian_desktop::exec::uri_of_path(&path);
+    frame.drop_files("Picture", &[&uri]);
+    frame.run_until("dropped picture read", |d| {
+        d.with(|app| app.current() == Some(&path) && app.pictures.contains_key(&path))
+    });
+    assert_eq!(
+        frame.with(|app| app.drop_state),
+        DropState::Idle,
+        "drop halo must clear after file drop"
+    );
+
+    frame.send(Message::DropHover(Some((80.0, 80.0))));
+    assert_eq!(frame.with(|app| app.drop_state), DropState::Hovering);
+    frame.send(Message::DropHover(None));
+    assert_eq!(
+        frame.with(|app| app.drop_state),
+        DropState::Idle,
+        "drop halo must clear on drag leave"
+    );
+}
+
+#[test]
+fn suspended_window_pauses_animation_timer_and_resumes_on_unsuspend() {
+    use image::{Delay, Frame as Moving, Rgba, RgbaImage, codecs::gif::GifEncoder};
+    use meridian_toolkit::{WindowGeometry, WindowState};
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("anim.gif");
+    let mut encoder = GifEncoder::new(std::fs::File::create(&path).unwrap());
+    let mk = |color| {
+        Moving::from_parts(
+            RgbaImage::from_pixel(4, 4, Rgba(color)),
+            0,
+            0,
+            Delay::from_numer_denom_ms(30, 1),
+        )
+    };
+    encoder
+        .encode_frames([mk([255, 0, 0, 255]), mk([0, 0, 255, 255])])
+        .unwrap();
+    drop(encoder);
+
+    let mut frame = opened(&path);
+    assert!(frame.with(|app| app.ticking.is_some()));
+
+    let mut suspended = WindowState::default();
+    suspended.suspended = true;
+    frame.send(Message::WindowChanged(
+        WindowGeometry::new(960.0, 680.0).state(suspended),
+    ));
+    assert!(frame.with(|app| app.ticking.is_none()));
+
+    frame.send(Message::WindowChanged(
+        WindowGeometry::new(960.0, 680.0).state(WindowState::default()),
+    ));
+    assert!(frame.with(|app| app.ticking.is_some()));
+}

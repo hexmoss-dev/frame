@@ -17,7 +17,7 @@ const PICTURES: &[&str] = &[
 pub fn is_picture(path: &Path) -> bool {
     path.extension()
         .and_then(OsStr::to_str)
-        .is_some_and(|ending| PICTURES.contains(&ending.to_ascii_lowercase().as_str()))
+        .is_some_and(|ending| PICTURES.iter().any(|ext| ext.eq_ignore_ascii_case(ending)))
 }
 
 /// The pictures beside the one at `path`, itself among them, in order;
@@ -37,15 +37,16 @@ pub fn within(folder: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return Vec::new();
     };
-    let mut pictures: Vec<PathBuf> = entries
+    let mut keyed: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."))
         .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
         .map(|entry| entry.path())
         .filter(|path| is_picture(path))
+        .map(|path| (name(&path), path))
         .collect();
-    pictures.sort_by(|a, b| ordered(a, b));
-    pictures
+    keyed.sort_by(|a, b| natural(&a.0, &b.0));
+    keyed.into_iter().map(|(_, path)| path).collect()
 }
 
 /// `a` against `b` as a folder's pictures are ordered.
@@ -61,37 +62,37 @@ fn name(path: &Path) -> String {
 
 /// `a` against `b` as a person orders them: numbers in them by their
 /// value, so that "2" comes before "10".
-fn natural(a: &str, b: &str) -> Ordering {
-    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+fn natural(mut a: &str, mut b: &str) -> Ordering {
     loop {
-        match (a.peek().copied(), b.peek().copied()) {
-            (None, None) => return Ordering::Equal,
-            (None, Some(_)) => return Ordering::Less,
-            (Some(_), None) => return Ordering::Greater,
-            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
-                let number = |chars: &mut std::iter::Peekable<std::str::Chars<'_>>| {
-                    let mut digits = String::new();
-                    while let Some(digit) = chars.next_if(char::is_ascii_digit) {
-                        digits.push(digit);
-                    }
-                    digits
-                };
-                let (x, y) = (number(&mut a), number(&mut b));
-                let (x, y) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
-                let order = x.len().cmp(&y.len()).then_with(|| x.cmp(y));
-                if order != Ordering::Equal {
-                    return order;
-                }
+        let (Some(x), Some(y)) = (a.chars().next(), b.chars().next()) else {
+            return a.is_empty().cmp(&b.is_empty()).reverse();
+        };
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let (nx, rest_a) = take_digits(a);
+            let (ny, rest_b) = take_digits(b);
+            let (tx, ty) = (nx.trim_start_matches('0'), ny.trim_start_matches('0'));
+            let order = tx.len().cmp(&ty.len()).then_with(|| tx.cmp(ty));
+            if order != Ordering::Equal {
+                return order;
             }
-            (Some(x), Some(y)) => {
-                if x != y {
-                    return x.cmp(&y);
-                }
-                a.next();
-                b.next();
+            a = rest_a;
+            b = rest_b;
+        } else {
+            if x != y {
+                return x.cmp(&y);
             }
+            a = &a[x.len_utf8()..];
+            b = &b[y.len_utf8()..];
         }
     }
+}
+
+fn take_digits(text: &str) -> (&str, &str) {
+    let end = text
+        .bytes()
+        .position(|byte| !byte.is_ascii_digit())
+        .unwrap_or(text.len());
+    text.split_at(end)
 }
 
 /// The path a program argument names: a path itself, or a `file:` link to

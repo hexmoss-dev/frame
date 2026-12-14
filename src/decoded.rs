@@ -102,12 +102,21 @@ fn argb(picture: Picture) -> Vec<u8> {
 }
 
 fn swizzle_opaque(block: &mut [u8]) {
-    for pixel in block.chunks_exact_mut(4) {
-        let word = 0xff00_0000
-            | (u32::from(pixel[0]) << 16)
-            | (u32::from(pixel[1]) << 8)
-            | u32::from(pixel[2]);
-        pixel.copy_from_slice(&word.to_ne_bytes());
+    #[cfg(target_endian = "little")]
+    {
+        for pixel in block.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+    }
+    #[cfg(not(target_endian = "little"))]
+    {
+        for pixel in block.chunks_exact_mut(4) {
+            let word = 0xff00_0000
+                | (u32::from(pixel[0]) << 16)
+                | (u32::from(pixel[1]) << 8)
+                | u32::from(pixel[2]);
+            pixel.copy_from_slice(&word.to_ne_bytes());
+        }
     }
 }
 

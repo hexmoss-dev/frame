@@ -53,6 +53,9 @@ const DRAWN_STEP: u32 = 512;
 const DETAILS_SIDES: f32 = 16.0;
 const DETAILS_GROUPS: f32 = 12.0;
 const DETAILS_ROWS: f32 = 10.0;
+/// Concentric inset for the drag-and-drop halo inside the window frame.
+const DROP_HALO_INSET: f32 = 8.0;
+const DROP_HALO_SQUARE_RADIUS: f32 = 10.0;
 
 fn main() -> ExitCode {
     tracing_subscriber::fmt()
@@ -126,6 +129,9 @@ pub enum Message {
     /// Where the picture's room is on the window.
     Placed(Placed),
     Pointed(Option<(f32, f32)>),
+    /// Accepted file drag hovering over the picture room, or leaving it.
+    DropHover(Option<(f32, f32)>),
+    WindowChanged(WindowGeometry),
     Scrolled(ScrollDelta),
     Pinched(Pinch),
     Dragged(Drag),
@@ -187,6 +193,13 @@ struct Larger {
     reading: Option<Task>,
 }
 
+/// Whether an accepted file drag currently hovers over the picture room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DropState {
+    Idle,
+    Hovering,
+}
+
 struct Frame {
     sender: Sender<Message>,
     /// What the pictures' images are made on; none under a test's driver.
@@ -224,6 +237,10 @@ struct Frame {
     resting: bool,
     moves: u64,
     rest: Option<Timer>,
+    /// Whether an accepted file drag is currently hovering over the room.
+    drop_state: DropState,
+    /// Whether the window is currently suspended by the compositor.
+    suspended: Cell<bool>,
     /// Whether the details are shown, and those of the picture shown,
     /// read only while they are.
     details_open: bool,
@@ -273,6 +290,8 @@ impl Frame {
             resting: false,
             moves: 0,
             rest: None,
+            drop_state: DropState::Idle,
+            suspended: Cell::new(false),
             details_open: false,
             details: None,
             detailing: None,
@@ -572,17 +591,30 @@ impl Frame {
         if wants <= has as f32 * SHARP_ENOUGH {
             return;
         }
+        let zoomed_in = shown.zoomed_in(self.zoom);
         let side = if drawing {
             (wants.ceil() as u32).div_ceil(DRAWN_STEP) * DRAWN_STEP
-        } else {
+        } else if zoomed_in {
             own.0.max(own.1)
+        } else {
+            (wants.ceil() as u32).min(own.0.max(own.1))
         };
         if side <= has {
             return;
         }
         let read = path.clone();
+        let (width, height) = self.room();
+        let screen = self.screen.get();
+        let cover = (
+            ((width * screen).ceil() as u32).max(1),
+            ((height * screen).ceil() as u32).max(1),
+        );
         let reading = self.sender.spawn(async move {
-            let decoded = decoded::whole(read.clone(), own, drawing.then_some(side)).await;
+            let decoded = if !drawing && !zoomed_in {
+                decoded::covering(read.clone(), cover).await
+            } else {
+                decoded::whole(read.clone(), own, drawing.then_some(side)).await
+            };
             Message::ReadWhole(
                 read,
                 decoded.map(Arc::new).map_err(|error| error.to_string()),
@@ -607,6 +639,10 @@ impl Frame {
 
     /// Shows the next frame of a moving picture after the one shown.
     fn tick(&mut self) {
+        if self.suspended.get() {
+            self.ticking = None;
+            return;
+        }
         let Some(Picture::Read { frames, .. }) =
             self.current().and_then(|path| self.pictures.get(path))
         else {
@@ -724,8 +760,12 @@ impl Frame {
     }
     fn apply(&mut self, message: Message) -> bool {
         match message {
-            Message::Open(path) => self.open(path),
+            Message::Open(path) => {
+                self.drop_state = DropState::Idle;
+                self.open(path);
+            }
             Message::OpenFolder(folder) => {
+                self.drop_state = DropState::Idle;
                 self.listing = Some(self.sender.spawn_blocking(move || {
                     let pictures = folder::within(&folder);
                     Message::Within(folder, pictures)
@@ -816,6 +856,32 @@ impl Frame {
                     self.wake();
                 }
                 return self.resting != was_resting;
+            }
+            Message::DropHover(at) => {
+                let next = if at.is_some() {
+                    DropState::Hovering
+                } else {
+                    DropState::Idle
+                };
+                let was_hover = self.drop_state;
+                let was_resting = self.resting;
+                self.drop_state = next;
+                self.pointer = at;
+                if at.is_some() && (self.fullscreen.get() || self.resting) {
+                    self.wake();
+                }
+                return self.drop_state != was_hover || self.resting != was_resting;
+            }
+            Message::WindowChanged(geometry) => {
+                let was_suspended = self.suspended.replace(geometry.state.suspended);
+                if geometry.state.suspended != was_suspended {
+                    if geometry.state.suspended {
+                        self.ticking = None;
+                    } else {
+                        self.tick();
+                    }
+                }
+                return false;
             }
             Message::Scrolled(scroll) => {
                 let before = (self.zoom, self.following);
@@ -1031,6 +1097,7 @@ impl App for Frame {
         let body = Body::page(self.page(cx, resting))
             .window_title(window_title)
             .menu(self.menu())
+            .on_window_change(Message::WindowChanged)
             .shortcuts(self.shortcuts())
             .shortcut("<Control>o", Message::Choose)
             .shortcut("<Control>c", Message::Copy)
@@ -1068,12 +1135,11 @@ impl App for Frame {
 }
 
 impl Frame {
-    fn picture_room(&self, resting: bool) -> View<Message> {
-        overlay([self.content()])
+    fn picture_room(&self, cx: &Context, resting: bool) -> View<Message> {
+        let halo = (self.drop_state == DropState::Hovering).then(|| drop_halo(cx));
+        overlay![self.content(), ..halo]
             .expand()
             .clip()
-            .drop_background(paint::ACCENT_SOFT)
-            .drop_border(2.0, paint::ACCENT)
             .on_placed(Message::Placed)
             .on_pointer(Message::Pointed)
             .on_scroll(Message::Scrolled)
@@ -1095,7 +1161,7 @@ impl Frame {
 
     fn page(&self, cx: &Context, resting: bool) -> Page<Message> {
         let fullscreen = cx.fullscreen();
-        let mut page = Page::new(self.picture_room(resting))
+        let mut page = Page::new(self.picture_room(cx, resting))
             .under_toolbar()
             .toolbar_hidden(resting);
         if fullscreen {
@@ -1353,23 +1419,43 @@ fn divider() -> View<Message> {
         .expand_width()
 }
 
+fn drop_halo(cx: &Context) -> View<Message> {
+    let ws = cx.window_state();
+    let edge_snapped = ws.fullscreen || ws.maximized;
+    let halo = empty()
+        .expand()
+        .background(paint::ACCENT_SOFT)
+        .border(2.0, paint::ACCENT)
+        .margin(Insets::all(DROP_HALO_INSET))
+        .fade_transition(Spring::QUICK)
+        .hidden_from_access()
+        .key("drop-halo");
+    if edge_snapped {
+        halo.radius(DROP_HALO_SQUARE_RADIUS)
+    } else {
+        halo.radius_within(style::WINDOW_RADIUS, DROP_HALO_INSET)
+    }
+}
+
 /// What files carried over the picture's room make of it: the pointer
 /// still there under the drag, and the first picture let go of opened,
 /// else the first picture in the first other file, as a folder.
 fn dropped(carry: DropEvent) -> Option<Message> {
     match carry.phase {
-        DropPhase::Over => {
-            (carry.carried == DragData::Files).then_some(Message::Pointed(Some((carry.x, carry.y))))
-        }
-        DropPhase::Left => Some(Message::Pointed(None)),
+        DropPhase::Over => (carry.carried == DragData::Files)
+            .then_some(Message::DropHover(Some((carry.x, carry.y)))),
         DropPhase::Dropped(DropData::Files(uris)) => {
             let paths: Vec<PathBuf> = uris.iter().filter_map(|uri| folder::path_of(uri)).collect();
             match paths.iter().find(|path| folder::is_picture(path)) {
                 Some(picture) => Some(Message::Open(picture.clone())),
-                None => paths.into_iter().next().map(Message::OpenFolder),
+                None => paths
+                    .into_iter()
+                    .next()
+                    .map(Message::OpenFolder)
+                    .or(Some(Message::DropHover(None))),
             }
         }
-        DropPhase::Dropped(_) => None,
+        DropPhase::Left | DropPhase::Dropped(_) => Some(Message::DropHover(None)),
     }
 }
 
