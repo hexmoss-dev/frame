@@ -132,6 +132,8 @@ pub enum Message {
     /// Accepted file drag hovering over the picture room, or leaving it.
     DropHover(Option<(f32, f32)>),
     WindowChanged(WindowGeometry),
+    /// The display scale changed, so the picture may need a sharper read.
+    ScaleChanged(f32),
     Scrolled(ScrollDelta),
     Pinched(Pinch),
     Dragged(Drag),
@@ -833,6 +835,13 @@ impl Frame {
             Message::First => return self.step(0),
             Message::Last => return self.step(self.folder.len().saturating_sub(1)),
             Message::Placed(place) => {
+                if !place.width.is_finite()
+                    || !place.height.is_finite()
+                    || place.width <= 0.0
+                    || place.height <= 0.0
+                {
+                    return false;
+                }
                 let resized = self
                     .place
                     .is_none_or(|was| (was.width, was.height) != (place.width, place.height));
@@ -883,6 +892,14 @@ impl Frame {
                 }
                 return false;
             }
+            Message::ScaleChanged(scale) => {
+                if !scale.is_finite() || scale <= 0.0 {
+                    return false;
+                }
+                self.screen.set(scale);
+                self.read_larger();
+                return false;
+            }
             Message::Scrolled(scroll) => {
                 let before = (self.zoom, self.following);
                 self.scrolled(scroll);
@@ -922,8 +939,13 @@ impl Frame {
             Message::Actual => {
                 if let Some(shown) = self.shown() {
                     self.following = false;
-                    let factor = shown.actual() / self.zoom.scale;
-                    self.zoom_to(shown.zoomed(self.zoom, factor, (0.0, 0.0)));
+                    let base = if self.zoom.scale.is_finite() && self.zoom.scale > 0.0 {
+                        self.zoom
+                    } else {
+                        shown.fitted()
+                    };
+                    let factor = shown.actual() / base.scale;
+                    self.zoom_to(shown.zoomed(base, factor, (0.0, 0.0)));
                 } else {
                     return false;
                 }
@@ -1086,7 +1108,11 @@ impl App for Frame {
     }
 
     fn body(&self, cx: &Context) -> Body<Message> {
-        self.screen.set(cx.scale());
+        let scale = cx.scale();
+        let prev_scale = self.screen.replace(scale);
+        if (scale - prev_scale).abs() > f32::EPSILON {
+            self.sender.send(Message::ScaleChanged(scale));
+        }
         self.fullscreen.set(cx.fullscreen());
         let fullscreen = cx.fullscreen();
         let resting = self.resting && fullscreen;

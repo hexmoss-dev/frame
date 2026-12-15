@@ -22,18 +22,27 @@ pub struct Zoom {
     pub y: f32,
 }
 
+fn positive(value: f32) -> f32 {
+    if value.is_finite() {
+        value.max(1.0)
+    } else {
+        1.0
+    }
+}
+
 impl Shown {
     /// The scale the picture is whole at in its room, never larger than a
     /// logical pixel to each of its own.
     pub fn fit(&self) -> f32 {
-        let (width, height) = (self.own.0.max(1.0), self.own.1.max(1.0));
-        (self.room.0 / width).min(self.room.1 / height).min(1.0)
+        let (width, height) = (positive(self.own.0), positive(self.own.1));
+        let (room_w, room_h) = (positive(self.room.0), positive(self.room.1));
+        (room_w / width).min(room_h / height).min(1.0)
     }
 
     /// The scale it shows at with one of its pixels to a pixel of the
     /// screen.
     pub fn actual(&self) -> f32 {
-        1.0 / self.screen.max(1.0)
+        1.0 / positive(self.screen)
     }
 
     /// It whole and in the middle of its room.
@@ -45,6 +54,10 @@ impl Shown {
         }
     }
 
+    fn least(&self) -> f32 {
+        self.fit().min(self.actual())
+    }
+
     fn most(&self) -> f32 {
         (MOST * self.actual()).max(self.fit())
     }
@@ -53,18 +66,34 @@ impl Shown {
     /// room, so that what is under it stays there, within how far it
     /// zooms out and in.
     pub fn zoomed(&self, zoom: Zoom, factor: f32, at: (f32, f32)) -> Zoom {
-        let scale = (zoom.scale * factor).clamp(self.fit(), self.most());
-        let grown = scale / zoom.scale;
+        let base = if zoom.scale.is_finite() && zoom.scale > 0.0 {
+            zoom
+        } else {
+            self.fitted()
+        };
+        if !factor.is_finite() || factor <= 0.0 {
+            return self.held(base);
+        }
+        let at = if at.0.is_finite() && at.1.is_finite() {
+            at
+        } else {
+            (0.0, 0.0)
+        };
+        let scale = (base.scale * factor).clamp(self.least(), self.most());
+        let grown = scale / base.scale;
         self.held(Zoom {
             scale,
-            x: at.0 - (at.0 - zoom.x) * grown,
-            y: at.1 - (at.1 - zoom.y) * grown,
+            x: at.0 - (at.0 - base.x) * grown,
+            y: at.1 - (at.1 - base.y) * grown,
         })
     }
 
     /// `zoom` moved by `dx` and `dy`, as far as the picture still covers
     /// the room.
     pub fn moved(&self, zoom: Zoom, (dx, dy): (f32, f32)) -> Zoom {
+        if !dx.is_finite() || !dy.is_finite() {
+            return self.held(zoom);
+        }
         self.held(Zoom {
             x: zoom.x + dx,
             y: zoom.y + dy,
@@ -75,9 +104,12 @@ impl Shown {
     /// `zoom` with the picture kept over its room: covering it along a side
     /// it is longer than the room, in the middle along one it is shorter.
     pub fn held(&self, zoom: Zoom) -> Zoom {
+        if !zoom.scale.is_finite() || zoom.scale <= 0.0 {
+            return self.fitted();
+        }
         let hold = |offset: f32, side: f32, room: f32| {
-            let spare = (side * zoom.scale - room) / 2.0;
-            if spare <= 0.0 {
+            let spare = (positive(side) * zoom.scale - positive(room)) / 2.0;
+            if spare <= 0.0 || !offset.is_finite() {
                 0.0
             } else {
                 offset.clamp(-spare, spare)
@@ -96,10 +128,13 @@ impl Shown {
     }
 
     /// What a double press zooms to from `zoom` about `at`: back to whole
-    /// from zoomed in, else to its actual size, or twice as large as whole
-    /// where that is no larger.
+    /// from zoomed in or out, else to its actual size, or twice as large as
+    /// whole where that is no larger.
     pub fn toggled(&self, zoom: Zoom, at: (f32, f32)) -> Zoom {
-        if self.zoomed_in(zoom) {
+        if !zoom.scale.is_finite() || zoom.scale <= 0.0 {
+            return self.fitted();
+        }
+        if self.zoomed_in(zoom) || zoom.scale < self.fit() * 0.999 {
             return self.fitted();
         }
         let to = if self.actual() > self.fit() * 1.001 {
@@ -202,5 +237,51 @@ mod tests {
         };
         let doubled = icon.toggled(icon.fitted(), (0.0, 0.0));
         assert!((doubled.scale - 2.0).abs() < 1e-4, "{doubled:?}");
+    }
+
+    #[test]
+    fn hidpi_actual_size_reaches_one_to_one_and_toggles_back_to_fit() {
+        let hidpi = Shown {
+            own: (1200.0, 800.0),
+            room: (960.0, 680.0),
+            screen: 2.0,
+        };
+        let fitted = hidpi.fitted();
+        assert!((fitted.scale - 0.8).abs() < 1e-4, "{fitted:?}");
+        let actual = hidpi.zoomed(fitted, hidpi.actual() / fitted.scale, (0.0, 0.0));
+        assert!((actual.scale - 0.5).abs() < 1e-4, "{actual:?}");
+        assert_eq!(hidpi.toggled(actual, (0.0, 0.0)), fitted);
+    }
+
+    #[test]
+    fn zero_room_and_non_finite_inputs_never_produce_nan() {
+        let collapsed = Shown {
+            own: (100.0, 100.0),
+            room: (0.0, 0.0),
+            screen: 1.0,
+        };
+        assert!(collapsed.fit().is_finite() && collapsed.fit() > 0.0);
+
+        let fitted = PHOTO.fitted();
+        for bad in [
+            PHOTO.zoomed(fitted, f32::NAN, (0.0, 0.0)),
+            PHOTO.zoomed(fitted, 0.0, (0.0, 0.0)),
+            PHOTO.zoomed(fitted, -2.0, (f32::NAN, f32::INFINITY)),
+            PHOTO.zoomed(
+                Zoom {
+                    scale: 0.0,
+                    x: f32::NAN,
+                    y: 0.0,
+                },
+                2.0,
+                (0.0, 0.0),
+            ),
+            PHOTO.moved(fitted, (f32::NAN, f32::INFINITY)),
+        ] {
+            assert!(
+                bad.scale.is_finite() && bad.scale > 0.0 && bad.x.is_finite() && bad.y.is_finite(),
+                "{bad:?}"
+            );
+        }
     }
 }

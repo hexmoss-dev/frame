@@ -701,3 +701,51 @@ fn suspended_window_pauses_animation_timer_and_resumes_on_unsuspend() {
     ));
     assert!(frame.with(|app| app.ticking.is_some()));
 }
+
+#[test]
+fn zero_placed_and_non_finite_gestures_keep_zoom_finite() {
+    use meridian_toolkit::{Phase, Pinch, Placed};
+
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "large.png", (2400, 1800)));
+    frame.send(Message::Placed(Placed {
+        x: 0.0,
+        y: 0.0,
+        width: 0.0,
+        height: 0.0,
+    }));
+    frame.send(Message::Actual);
+    assert!(
+        frame.with(|app| app.zoom.scale.is_finite() && app.zoom.scale > 0.0),
+        "zero-sized layout pass must not poison zoom"
+    );
+
+    frame.send(Message::Pinched(Pinch::new(Phase::Down, 1.0)));
+    frame.send(Message::Pinched(Pinch::new(Phase::Moved, f32::NAN)));
+    assert!(
+        frame.with(|app| {
+            app.zoom.scale.is_finite()
+                && app.zoom.scale > 0.0
+                && app.zoom.x.is_finite()
+                && app.zoom.y.is_finite()
+        }),
+        "non-finite pinch scale must not poison zoom"
+    );
+}
+
+#[test]
+fn scale_change_triggers_sharper_decode_without_logical_resize() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "large.png", (2400, 1800)));
+    assert!(
+        frame.with(|app| app.larger.is_none()),
+        "1x read covers 1x room without a larger decode"
+    );
+
+    frame.send(Message::ScaleChanged(2.0));
+    let larger_side = frame.with(|app| app.larger.as_ref().map(|larger| larger.side));
+    assert!(
+        larger_side.is_some_and(|side| side >= 1600),
+        "moving to a 2x display should request a sharper decode: {larger_side:?}"
+    );
+}
