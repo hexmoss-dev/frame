@@ -11,7 +11,7 @@ mod zoom;
 
 use std::{
     cell::Cell,
-    collections::HashMap,
+    collections::{HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
@@ -108,10 +108,19 @@ fn open_targets(targets: &[OpenTarget]) -> Vec<Message> {
 }
 
 #[derive(Clone)]
+pub enum DroppedTarget {
+    Folder(PathBuf, Vec<PathBuf>),
+    Unsupported(PathBuf),
+}
+
+#[derive(Clone)]
 pub enum Message {
     Open(PathBuf),
     /// Opens the first picture in a folder, among the others in it.
     OpenFolder(PathBuf),
+    /// Resolves non-picture paths dropped on the window off the UI thread.
+    OpenDropped(Vec<PathBuf>),
+    DroppedResolved(DroppedTarget),
     /// The pictures in a folder asked to be opened.
     Within(PathBuf, Vec<PathBuf>),
     /// Asks which picture to open.
@@ -120,9 +129,9 @@ pub enum Message {
     /// The pictures in the folder of the one opened.
     Listed(PathBuf, Vec<PathBuf>),
     /// A picture read to show, or why not.
-    Read(PathBuf, Result<Arc<Decoded>, String>),
+    Read(PathBuf, u64, Result<Arc<Decoded>, String>),
     /// A picture read larger, as it is zoomed into.
-    ReadWhole(PathBuf, Result<Arc<Decoded>, String>),
+    ReadWhole(PathBuf, u64, Result<Arc<Decoded>, String>),
     Step(isize),
     First,
     Last,
@@ -151,7 +160,7 @@ pub enum Message {
     Tick(u64),
     /// Shows or hides the details of the picture shown.
     Details,
-    Detailed(PathBuf, Details),
+    Detailed(PathBuf, u64, Details),
     /// Puts the file of the picture shown on the clipboard.
     Copy,
     /// Moves the picture shown to the trash, and where it went.
@@ -171,7 +180,7 @@ pub enum Message {
     /// Turns or mirrors the picture shown, kept in its file, and whether
     /// it was.
     Turn(Turn),
-    Turned(PathBuf, Result<(), String>),
+    Turned(PathBuf, Turn, Result<(), String>),
 }
 
 /// A picture read to show: its own size, the size it was read at, and its
@@ -191,8 +200,9 @@ enum Picture {
 struct Larger {
     path: PathBuf,
     side: u32,
+    loaded_side: u32,
     image: Option<Image>,
-    reading: Option<Task>,
+    reading: Option<(u64, Task)>,
 }
 
 /// Whether an accepted file drag currently hovers over the picture room.
@@ -208,9 +218,12 @@ struct Frame {
     display: Option<Display>,
     folder: Vec<PathBuf>,
     at: usize,
+    /// Monotonic token tagging async reads and metadata lookups so stale
+    /// completions are ignored.
+    generation: u64,
     /// The pictures read, of the one shown and those beside it.
     pictures: HashMap<PathBuf, Picture>,
-    reading: HashMap<PathBuf, Task>,
+    reading: HashMap<PathBuf, (u64, Task)>,
     larger: Option<Larger>,
     zoom: Zoom,
     /// The picture follows the fingers or the pointer, not gliding.
@@ -247,7 +260,7 @@ struct Frame {
     /// read only while they are.
     details_open: bool,
     details: Option<(PathBuf, Details)>,
-    detailing: Option<Task>,
+    detailing: Option<(u64, Task)>,
     /// The apps pictures can be opened in, once read, and those for the
     /// picture shown.
     catalog: Option<Arc<Catalog>>,
@@ -256,8 +269,12 @@ struct Frame {
     wallpapering: Option<Task>,
     /// The picture whose turn is being written, and the turns waiting for
     /// it, each written once the one before is.
-    turning: Option<PathBuf>,
-    turns: std::collections::VecDeque<(PathBuf, Turn)>,
+    turning: Option<(PathBuf, Turn)>,
+    turns: VecDeque<(PathBuf, Turn)>,
+    /// Pictures currently moving to the trash, and trash requests waiting
+    /// for an in-flight turn on the same file to finish first.
+    trashing: HashSet<PathBuf>,
+    pending_trash: VecDeque<PathBuf>,
 }
 
 impl Frame {
@@ -268,6 +285,7 @@ impl Frame {
             display,
             folder: Vec::new(),
             at: 0,
+            generation: 0,
             pictures: HashMap::new(),
             reading: HashMap::new(),
             larger: None,
@@ -302,8 +320,15 @@ impl Frame {
             openers: Vec::new(),
             wallpapering: None,
             turning: None,
-            turns: std::collections::VecDeque::new(),
+            turns: VecDeque::new(),
+            trashing: HashSet::new(),
+            pending_trash: VecDeque::new(),
         }
+    }
+
+    fn next_generation(&mut self) -> u64 {
+        self.generation += 1;
+        self.generation
     }
 
     /// Brings the toolbar and the pointer back until the pointer rests.
@@ -371,6 +396,7 @@ impl Frame {
         }
         self.fit();
         self.tick();
+        self.detailing = None;
         self.read_details();
         self.find_openers();
     }
@@ -387,15 +413,18 @@ impl Frame {
     /// details are shown.
     fn read_details(&mut self) {
         let Some(path) = self.current().map(Path::to_owned) else {
+            self.detailing = None;
             return;
         };
         if !self.details_open || self.details.as_ref().is_some_and(|(read, _)| *read == path) {
             return;
         }
-        self.detailing = Some(self.sender.spawn_blocking(move || {
+        let generation = self.next_generation();
+        let task = self.sender.spawn_blocking(move || {
             let details = details::read(&path);
-            Message::Detailed(path, details)
-        }));
+            Message::Detailed(path, generation, details)
+        });
+        self.detailing = Some((generation, task));
     }
 
     /// Lets go of a picture moved to the trash, showing the one after it.
@@ -419,6 +448,11 @@ impl Frame {
         let same_folder = (self.folder.first()).is_none_or(|first| first.parent() == path.parent());
         if !same_folder {
             self.open(path);
+            return;
+        }
+        if let Some(at) = self.folder.iter().position(|listed| *listed == path) {
+            self.at = at;
+            self.show();
             return;
         }
         let at = (self.folder).partition_point(|listed| folder::ordered(listed, &path).is_lt());
@@ -453,15 +487,112 @@ impl Frame {
         let Some((path, turn)) = self.turns.pop_front() else {
             return;
         };
-        self.turning = Some(path.clone());
+        self.turning = Some((path.clone(), turn));
         // Told however long it takes, so that the next turn starts from
         // what this one wrote.
         (self.sender)
             .spawn_blocking(move || {
                 let turned = orientation::turn(&path, turn).map_err(|error| error.to_string());
-                Message::Turned(path, turned)
+                Message::Turned(path, turn, turned)
             })
             .detach();
+    }
+
+    fn start_trash(&mut self, path: PathBuf) {
+        if !self.trashing.insert(path.clone()) {
+            return;
+        }
+        // Told however long it takes, so that the folder never lists a
+        // picture gone to the trash.
+        (self.sender)
+            .spawn_blocking(move || {
+                let went = trash::put(&path).map_err(|error| error.to_string());
+                Message::Trashed(path, went)
+            })
+            .detach();
+    }
+
+    fn request_trash(&mut self) -> bool {
+        let Some(path) = self.current().map(Path::to_owned) else {
+            return false;
+        };
+        if self.trashing.contains(&path) || self.pending_trash.contains(&path) {
+            return false;
+        }
+        self.turns.retain(|(waiting, _)| *waiting != path);
+        if self
+            .turning
+            .as_ref()
+            .is_some_and(|(turning, _)| *turning == path)
+        {
+            self.pending_trash.push_back(path);
+        } else {
+            self.start_trash(path);
+        }
+        true
+    }
+
+    fn request_turn(&mut self, turn: Turn) -> bool {
+        let Some(path) = self.current().map(Path::to_owned) else {
+            return false;
+        };
+        if !self.turnable() || self.trashing.contains(&path) || self.pending_trash.contains(&path) {
+            return false;
+        }
+        self.turns.push_back((path, turn));
+        self.write_turn();
+        true
+    }
+
+    fn finish_turn(&mut self, path: PathBuf, turn: Turn, turned: Result<(), String>) {
+        self.turning = None;
+        if let Some(pos) = self.pending_trash.iter().position(|queued| *queued == path) {
+            self.pending_trash.remove(pos);
+            self.start_trash(path);
+            self.write_turn();
+            return;
+        }
+        match turned {
+            Ok(()) => self.changed(&path),
+            Err(error) => {
+                tracing::warn!("cannot turn {}: {error}", path.display());
+                self.turns.retain(|(waiting, _)| *waiting != path);
+                let toast = match turn {
+                    Turn::Clockwise | Turn::Anticlockwise => {
+                        tr!("toast-cannot-rotate", name = name(&path))
+                    }
+                    Turn::Horizontally | Turn::Vertically => {
+                        tr!("toast-cannot-flip", name = name(&path))
+                    }
+                };
+                self.sender.toast(toast);
+            }
+        }
+        self.write_turn();
+    }
+
+    fn open_within(&mut self, folder: &Path, pictures: Vec<PathBuf>) {
+        if pictures.is_empty() {
+            self.sender
+                .toast(tr!("toast-no-pictures-in-folder", name = name(folder)));
+        } else {
+            self.folder = pictures;
+            self.at = 0;
+            self.show();
+        }
+    }
+
+    fn open_dropped(&mut self, paths: Vec<PathBuf>) {
+        self.drop_state = DropState::Idle;
+        self.listing = Some(self.sender.spawn_blocking(move || {
+            if let Some(folder) = paths.iter().find(|path| path.is_dir()).cloned() {
+                let pictures = folder::within(&folder);
+                Message::DroppedResolved(DroppedTarget::Folder(folder, pictures))
+            } else {
+                let first = paths.into_iter().next().unwrap_or_default();
+                Message::DroppedResolved(DroppedTarget::Unsupported(first))
+            }
+        }));
     }
 
     /// Lets go of what was read of the picture at `path`, which changed,
@@ -480,6 +611,7 @@ impl Frame {
         }
         if self.current() == Some(path) {
             // What shows stays until the picture is read again.
+            self.detailing = None;
             self.read_anyway(path.to_owned());
             self.read_details();
         } else {
@@ -504,14 +636,16 @@ impl Frame {
             ((height * screen).ceil() as u32).max(1),
         );
         let read = path.clone();
+        let generation = self.next_generation();
         let task = self.sender.spawn(async move {
             let decoded = decoded::covering(read.clone(), cover).await;
             Message::Read(
                 read,
+                generation,
                 decoded.map(Arc::new).map_err(|error| error.to_string()),
             )
         });
-        self.reading.insert(path, task);
+        self.reading.insert(path, (generation, task));
     }
 
     fn images(&self, decoded: &Decoded) -> Vec<(Option<Image>, Duration)> {
@@ -526,19 +660,39 @@ impl Frame {
             .collect()
     }
 
-    fn take_read(&mut self, path: PathBuf, read: Result<Arc<Decoded>, String>) {
+    fn take_read(
+        &mut self,
+        path: PathBuf,
+        generation: u64,
+        read: Result<Arc<Decoded>, String>,
+    ) -> bool {
+        if self
+            .reading
+            .get(&path)
+            .is_none_or(|(expected, _)| *expected != generation)
+        {
+            return false;
+        }
         self.reading.remove(&path);
         let picture = match read {
             Ok(decoded) if decoded.frames.is_empty() => {
                 tracing::warn!("cannot read {}: no frames decoded", path.display());
                 Picture::Unreadable
             }
-            Ok(decoded) => Picture::Read {
-                own: decoded.own,
-                size: decoded.size,
-                drawing: decoded.drawing,
-                frames: self.images(&decoded),
-            },
+            Ok(decoded) => {
+                let frames = self.images(&decoded);
+                if self.display.is_some() && frames.iter().all(|(image, _)| image.is_none()) {
+                    tracing::warn!("cannot upload {} to display", path.display());
+                    Picture::Unreadable
+                } else {
+                    Picture::Read {
+                        own: decoded.own,
+                        size: decoded.size,
+                        drawing: decoded.drawing,
+                        frames,
+                    }
+                }
+            }
             Err(error) => {
                 tracing::warn!("cannot read {}: {error}", path.display());
                 Picture::Unreadable
@@ -551,20 +705,52 @@ impl Frame {
             self.tick();
             self.read_larger();
         }
+        true
     }
 
-    fn take_larger(&mut self, path: &Path, read: Result<Arc<Decoded>, String>) {
-        let images = match read {
-            Ok(decoded) => self.images(&decoded),
+    fn take_larger(
+        &mut self,
+        path: &Path,
+        generation: u64,
+        read: Result<Arc<Decoded>, String>,
+    ) -> bool {
+        let matches = self.larger.as_ref().is_some_and(|larger| {
+            larger.path == path
+                && larger
+                    .reading
+                    .as_ref()
+                    .is_some_and(|(expected, _)| *expected == generation)
+        });
+        if !matches {
+            return false;
+        }
+        let uploaded = match read {
+            Ok(decoded) => {
+                let next = self
+                    .images(&decoded)
+                    .into_iter()
+                    .next()
+                    .and_then(|(image, _)| image);
+                (self.display.is_none() || next.is_some()).then_some(next)
+            }
             Err(error) => {
                 tracing::warn!("cannot read {} larger: {error}", path.display());
-                Vec::new()
+                None
             }
         };
-        if let Some(larger) = self.larger.as_mut().filter(|larger| larger.path == path) {
-            larger.reading = None;
-            larger.image = images.into_iter().next().and_then(|(image, _)| image);
+        let Some(larger) = self.larger.as_mut() else {
+            return false;
+        };
+        larger.reading = None;
+        if let Some(image) = uploaded {
+            larger.image = image;
+            larger.loaded_side = larger.side;
+        } else if larger.image.is_some() {
+            larger.side = larger.loaded_side;
+        } else {
+            self.larger = None;
         }
+        true
     }
 
     /// Reads the picture shown again larger where it shows larger than it
@@ -585,10 +771,10 @@ impl Frame {
         if frames.len() > 1 {
             return;
         }
-        let (own, drawing) = (*own, *drawing);
+        let (own, drawing, base_side) = (*own, *drawing, size.0.max(size.1));
         let has = (self.larger.as_ref())
             .filter(|larger| larger.path == path)
-            .map_or(size.0.max(size.1), |larger| larger.side);
+            .map_or(base_side, |larger| larger.side);
         let wants = shown.drawn_side(self.zoom);
         if wants <= has as f32 * SHARP_ENOUGH {
             return;
@@ -605,6 +791,7 @@ impl Frame {
             return;
         }
         let read = path.clone();
+        let generation = self.next_generation();
         let (width, height) = self.room();
         let screen = self.screen.get();
         let cover = (
@@ -619,17 +806,21 @@ impl Frame {
             };
             Message::ReadWhole(
                 read,
+                generation,
                 decoded.map(Arc::new).map_err(|error| error.to_string()),
             )
         });
-        let image = (self.larger.take())
+        let (image, loaded_side) = (self.larger.take())
             .filter(|larger| larger.path == path)
-            .and_then(|larger| larger.image);
+            .map_or((None, base_side), |larger| {
+                (larger.image, larger.loaded_side)
+            });
         self.larger = Some(Larger {
             path,
             side,
+            loaded_side,
             image,
-            reading: Some(reading),
+            reading: Some((generation, reading)),
         });
     }
 
@@ -773,16 +964,21 @@ impl Frame {
                     Message::Within(folder, pictures)
                 }));
             }
+            Message::OpenDropped(paths) => self.open_dropped(paths),
+            Message::DroppedResolved(target) => {
+                self.listing = None;
+                match target {
+                    DroppedTarget::Folder(folder, pictures) => {
+                        self.open_within(&folder, pictures);
+                    }
+                    DroppedTarget::Unsupported(path) => self
+                        .sender
+                        .toast(tr!("toast-unsupported-file", name = name(&path))),
+                }
+            }
             Message::Within(folder, pictures) => {
                 self.listing = None;
-                if pictures.is_empty() {
-                    self.sender
-                        .toast(tr!("toast-no-pictures-in-folder", name = name(&folder)));
-                } else {
-                    self.folder = pictures;
-                    self.at = 0;
-                    self.show();
-                }
+                self.open_within(&folder, pictures);
             }
             Message::Choose => {
                 self.choosing = Some(self.sender.spawn(async {
@@ -824,8 +1020,10 @@ impl Frame {
                     }
                 }
             }
-            Message::Read(path, read) => self.take_read(path, read),
-            Message::ReadWhole(path, read) => self.take_larger(&path, read),
+            Message::Read(path, generation, read) => return self.take_read(path, generation, read),
+            Message::ReadWhole(path, generation, read) => {
+                return self.take_larger(&path, generation, read);
+            }
             Message::Step(by) => {
                 return self
                     .at
@@ -981,8 +1179,13 @@ impl Frame {
                 self.details_open = !self.details_open;
                 self.read_details();
             }
-            Message::Detailed(path, details) => {
-                if self.current() == Some(path.as_path()) {
+            Message::Detailed(path, generation, details) => {
+                let matches = self.current() == Some(path.as_path())
+                    && self
+                        .detailing
+                        .as_ref()
+                        .is_some_and(|(expected, _)| *expected == generation);
+                if matches {
                     self.detailing = None;
                     self.details = Some((path, details));
                 } else {
@@ -996,33 +1199,25 @@ impl Frame {
                     self.sender.toast(tr!("toast-picture-copied"));
                 }
             }
-            Message::Trash => {
-                // Told however long it takes, so that the folder never
-                // lists a picture gone to the trash.
-                if let Some(path) = self.current().map(Path::to_owned) {
-                    (self.sender)
-                        .spawn_blocking(move || {
-                            let went = trash::put(&path).map_err(|error| error.to_string());
-                            Message::Trashed(path, went)
-                        })
-                        .detach();
+            Message::Trash => return self.request_trash(),
+            Message::Trashed(path, went) => {
+                self.trashing.remove(&path);
+                match went {
+                    Ok(went) => {
+                        self.trashed(&path);
+                        self.sender.toast_action(
+                            tr!("toast-moved-to-trash", name = name(&path)),
+                            tr!("action-undo"),
+                            Message::PutBack(went),
+                        );
+                    }
+                    Err(error) => {
+                        tracing::warn!("{error}");
+                        self.sender
+                            .toast(tr!("toast-cannot-trash", name = name(&path)));
+                    }
                 }
             }
-            Message::Trashed(path, went) => match went {
-                Ok(went) => {
-                    self.trashed(&path);
-                    self.sender.toast_action(
-                        tr!("toast-moved-to-trash", name = name(&path)),
-                        tr!("action-undo"),
-                        Message::PutBack(went),
-                    );
-                }
-                Err(error) => {
-                    tracing::warn!("{error}");
-                    self.sender
-                        .toast(tr!("toast-cannot-trash", name = name(&path)));
-                }
-            },
             Message::PutBack(went) => {
                 (self.sender)
                     .spawn_blocking(move || {
@@ -1063,27 +1258,8 @@ impl Frame {
                     }
                 }
             }
-            Message::Turn(turn) => {
-                if self.turnable()
-                    && let Some(path) = self.current().map(Path::to_owned)
-                {
-                    self.turns.push_back((path, turn));
-                    self.write_turn();
-                }
-            }
-            Message::Turned(path, turned) => {
-                self.turning = None;
-                match turned {
-                    Ok(()) => self.changed(&path),
-                    Err(error) => {
-                        tracing::warn!("cannot turn {}: {error}", path.display());
-                        self.turns.retain(|(waiting, _)| *waiting != path);
-                        self.sender
-                            .toast(tr!("toast-cannot-rotate", name = name(&path)));
-                    }
-                }
-                self.write_turn();
-            }
+            Message::Turn(turn) => return self.request_turn(turn),
+            Message::Turned(path, turn, turned) => self.finish_turn(path, turn, turned),
             Message::Returned(back) => match back {
                 Ok(path) => self.returned(path),
                 Err(error) => {
@@ -1472,13 +1648,12 @@ fn dropped(carry: DropEvent) -> Option<Message> {
             .then_some(Message::DropHover(Some((carry.x, carry.y)))),
         DropPhase::Dropped(DropData::Files(uris)) => {
             let paths: Vec<PathBuf> = uris.iter().filter_map(|uri| folder::path_of(uri)).collect();
+            if paths.is_empty() {
+                return Some(Message::DropHover(None));
+            }
             match paths.iter().find(|path| folder::is_picture(path)) {
                 Some(picture) => Some(Message::Open(picture.clone())),
-                None => paths
-                    .into_iter()
-                    .next()
-                    .map(Message::OpenFolder)
-                    .or(Some(Message::DropHover(None))),
+                None => Some(Message::OpenDropped(paths)),
             }
         }
         DropPhase::Left | DropPhase::Dropped(_) => Some(Message::DropHover(None)),

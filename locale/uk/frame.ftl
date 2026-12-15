@@ -40,6 +40,7 @@ empty-unreadable-title = Не вдалося відкрити зображенн
 empty-unreadable-description = Цей файл може бути пошкоджений або мати непідтримуваний формат.
 
 toast-no-pictures-in-folder = У теці «{ $name }» немає зображень
+toast-unsupported-file = «{ $name }» не є підтримуваним зображенням
 toast-cannot-choose-picture = Не вдалося вибрати зображення: { $error }
 toast-picture-copied = Зображення скопійовано
 toast-moved-to-trash = «{ $name }» переміщено до смітника
@@ -47,6 +48,7 @@ toast-cannot-trash = Не вдалося перемістити «{ $name }» д
 toast-wallpaper-set = Встановлено як шпалери
 toast-cannot-set-wallpaper = Не вдалося встановити «{ $name }» як шпалери
 toast-cannot-rotate = Не вдалося повернути «{ $name }»
+toast-cannot-flip = Не вдалося віддзеркалити «{ $name }»
 toast-cannot-restore = Не вдалося повернути зображення зі смітника
 
 detail-dimensions = Розміри

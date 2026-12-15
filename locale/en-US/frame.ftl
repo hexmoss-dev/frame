@@ -40,6 +40,7 @@ empty-unreadable-title = Picture Cannot Be Opened
 empty-unreadable-description = This file may be damaged or in an unsupported format.
 
 toast-no-pictures-in-folder = No pictures in “{ $name }”
+toast-unsupported-file = “{ $name }” is not a supported picture
 toast-cannot-choose-picture = Cannot choose a picture: { $error }
 toast-picture-copied = Picture copied
 toast-moved-to-trash = “{ $name }” moved to Trash
@@ -47,6 +48,7 @@ toast-cannot-trash = Cannot move “{ $name }” to Trash
 toast-wallpaper-set = Set as wallpaper
 toast-cannot-set-wallpaper = Cannot set “{ $name }” as the wallpaper
 toast-cannot-rotate = Cannot rotate “{ $name }”
+toast-cannot-flip = Cannot flip “{ $name }”
 toast-cannot-restore = Cannot put the picture back
 
 detail-dimensions = Dimensions

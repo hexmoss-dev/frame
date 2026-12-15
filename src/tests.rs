@@ -610,8 +610,15 @@ fn control_equal_zooms_in_and_empty_decode_stays_unreadable() {
         zoom_scale(&frame)
     );
 
+    frame.send(Message::Turned(
+        path.clone(),
+        crate::orientation::Turn::Clockwise,
+        Ok(()),
+    ));
+    let read_gen = frame.with(|app| app.reading[&path].0);
     frame.send(Message::Read(
         path,
+        read_gen,
         Ok(std::sync::Arc::new(crate::decoded::Decoded {
             own: (0, 0),
             size: (0, 0),
@@ -747,5 +754,169 @@ fn scale_change_triggers_sharper_decode_without_logical_resize() {
     assert!(
         larger_side.is_some_and(|side| side >= 1600),
         "moving to a 2x display should request a sharper decode: {larger_side:?}"
+    );
+}
+
+#[test]
+fn returned_does_not_duplicate_existing_folder_entry() {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["a.png", "b.png", "c.png"] {
+        png(folder.path(), name, (8, 8));
+    }
+    let path = folder.path().join("b.png");
+    let mut frame = opened(&path);
+    assert_eq!(frame.with(|app| app.folder.len()), 3);
+
+    frame.send(Message::Returned(Ok(path)));
+    assert_eq!(
+        frame.with(|app| app.folder.len()),
+        3,
+        "restoring a path already in the folder must not create a duplicate"
+    );
+}
+
+#[test]
+fn failed_read_whole_does_not_lock_out_retry() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "large.png", (2400, 1800));
+    let mut frame = opened(&path);
+    frame.send(Message::Actual);
+    let generation = frame.with(|app| {
+        app.larger
+            .as_ref()
+            .and_then(|larger| larger.reading.as_ref().map(|(token, _)| *token))
+    });
+    let generation = generation.expect("larger decode in flight");
+
+    // Stale generation is ignored without canceling the live task.
+    frame.send(Message::ReadWhole(
+        path.clone(),
+        generation - 1,
+        Err("stale".into()),
+    ));
+    assert!(frame.with(|app| app.larger.as_ref().is_some_and(|l| l.reading.is_some())));
+
+    frame.send(Message::ReadWhole(
+        path,
+        generation,
+        Err("decode failed".into()),
+    ));
+    frame.send(Message::Actual);
+    assert!(
+        frame.with(|app| app.larger.as_ref().is_some_and(|l| l.reading.is_some())),
+        "a failed larger decode must not permanently block retries"
+    );
+}
+
+#[test]
+fn stale_read_and_details_responses_are_ignored() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "pic.png", (40, 30));
+    let mut frame = opened(&path);
+
+    frame.send(Message::Turned(
+        path.clone(),
+        crate::orientation::Turn::Clockwise,
+        Ok(()),
+    ));
+    let read_gen = frame.with(|app| app.reading[&path].0);
+    frame.send(Message::Read(
+        path.clone(),
+        read_gen - 1,
+        Err("stale error".into()),
+    ));
+    assert!(
+        frame.with(|app| {
+            app.reading.contains_key(&path)
+                && matches!(app.pictures.get(&path), Some(Picture::Read { .. }))
+        }),
+        "stale Read must neither clear active task nor overwrite cached picture"
+    );
+
+    frame.send(Message::Details);
+    let detail_gen = frame.with(|app| app.detailing.as_ref().map(|(token, _)| *token));
+    let detail_gen = detail_gen.expect("details task in flight");
+    let stale_details = crate::details::Details {
+        camera: Some("Stale Camera".into()),
+        ..crate::details::Details::default()
+    };
+    frame.send(Message::Detailed(path, detail_gen - 1, stale_details));
+    assert!(
+        frame.with(|app| app.detailing.is_some() && app.details.is_none()),
+        "stale Detailed must not overwrite live details lookup"
+    );
+}
+
+#[test]
+fn trash_and_turn_mutations_serialize_and_distinguish_flip_errors() {
+    use meridian_toolkit::App;
+
+    use crate::orientation::Turn;
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "pic.png", (40, 30));
+    let mut frame = opened(&path);
+
+    // Flip failures report "Cannot flip" rather than "Cannot rotate".
+    frame.send(Message::Turned(
+        path.clone(),
+        Turn::Horizontally,
+        Err("read-only".into()),
+    ));
+    assert!(
+        frame.shows("Cannot flip “pic.png”"),
+        "flip failure should say Cannot flip: {:?}",
+        frame.texts()
+    );
+
+    // Verify Trash / Turn serialization state machine without touching user Trash.
+    let mut unit = Frame::new(frame.sender(), None);
+    unit.folder = vec![path.clone()];
+    unit.pictures.insert(
+        path.clone(),
+        Picture::Read {
+            own: (40, 30),
+            size: (40, 30),
+            drawing: false,
+            frames: vec![(None, std::time::Duration::ZERO)],
+        },
+    );
+    unit.turning = Some((path.clone(), Turn::Clockwise));
+    unit.turns.push_back((path.clone(), Turn::Anticlockwise));
+
+    assert!(unit.update_changed(Message::Trash));
+    assert!(unit.turns.is_empty());
+    assert!(unit.trashing.is_empty());
+    assert_eq!(unit.pending_trash.front(), Some(&path));
+    assert!(!unit.update_changed(Message::Trash));
+    assert!(!unit.update_changed(Message::Turn(Turn::Clockwise)));
+
+    // Once trashing is in flight, repeated Trash and Turn requests are ignored.
+    unit.pending_trash.clear();
+    unit.turning = None;
+    unit.trashing.insert(path);
+    assert!(!unit.update_changed(Message::Trash));
+    assert!(!unit.update_changed(Message::Turn(Turn::Clockwise)));
+}
+
+#[test]
+fn dropping_non_picture_file_does_not_report_empty_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("notes.txt"), "not a picture").unwrap();
+    let mut frame = AppDriver::new(|sender| Frame::new(sender, None));
+    let uri = meridian_desktop::exec::uri_of_path(&folder.path().join("notes.txt"));
+    frame.drop_files("Picture", &[&uri]);
+    frame.run_until("dropped target resolved", |d| {
+        d.with(|app| app.listing.is_none())
+    });
+    assert!(
+        !frame.shows("No pictures in “notes.txt”"),
+        "non-picture file must not be reported as an empty folder: {:?}",
+        frame.texts()
+    );
+    assert!(
+        frame.shows("“notes.txt” is not a supported picture"),
+        "expected unsupported-file toast: {:?}",
+        frame.texts()
     );
 }
