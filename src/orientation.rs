@@ -95,6 +95,10 @@ pub fn keeps_orientation(path: &Path) -> bool {
     })
 }
 
+/// Largest file size read into memory for an in-place orientation update,
+/// matching `meridian-picture`'s encoded file limit.
+const MAX_TURN_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Does `turn` to the picture in the file at `path`, as its orientation,
 /// writing the file whole again beside it before it takes its place.
 ///
@@ -102,7 +106,12 @@ pub fn keeps_orientation(path: &Path) -> bool {
 /// When the file cannot be read or written, or its kind keeps no
 /// orientation.
 pub fn turn(path: &Path, turn: Turn) -> io::Result<()> {
-    let bytes = std::fs::read(path)?;
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let metadata = std::fs::metadata(&target)?;
+    if metadata.len() > MAX_TURN_BYTES {
+        return Err(invalid("a picture too large to rotate"));
+    }
+    let bytes = std::fs::read(&target)?;
     let turned = match Kind::of(&bytes) {
         Some(Kind::Jpeg) => jpeg(&bytes, turn)?,
         Some(Kind::Png) => png(&bytes, turn)?,
@@ -117,13 +126,15 @@ pub fn turn(path: &Path, turn: Turn) -> io::Result<()> {
         }
         None => return Err(invalid("a picture whose kind keeps no orientation")),
     };
-    let folder = path.parent().unwrap_or(Path::new("."));
+    let folder = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let mut written = tempfile::NamedTempFile::new_in(folder)?;
     written.write_all(&turned)?;
     written.as_file().sync_all()?;
-    let permissions = std::fs::metadata(path)?.permissions();
-    written.as_file().set_permissions(permissions)?;
-    written.persist(path).map_err(|error| error.error)?;
+    written.as_file().set_permissions(metadata.permissions())?;
+    written.persist(&target).map_err(|error| error.error)?;
     Ok(())
 }
 
@@ -157,12 +168,28 @@ const EXIF: &[u8] = b"Exif\0\0";
 fn jpeg(bytes: &[u8], turn: Turn) -> io::Result<Vec<u8>> {
     let mut at = 2;
     let mut after_jfif = 2;
-    while let [0xff, marker, high, low, ..] = bytes[at.min(bytes.len())..] {
+    while bytes.get(at) == Some(&0xff) {
+        while bytes.get(at + 1) == Some(&0xff) {
+            at += 1;
+        }
+        let Some(&marker) = bytes.get(at + 1) else {
+            break;
+        };
         // Image data starts, or the picture ends, and no segment follows.
         if marker == 0xda || marker == 0xd9 {
             break;
         }
+        if marker == 0x01 || (0xd0..=0xd8).contains(&marker) {
+            at += 2;
+            continue;
+        }
+        let Some(&[high, low]) = bytes.get(at + 2..at + 4) else {
+            return Err(invalid("a JPEG cut short"));
+        };
         let length = usize::from(u16::from_be_bytes([high, low]));
+        if length < 2 {
+            return Err(invalid("a JPEG cut short"));
+        }
         let (start, end) = (at + 4, at + 2 + length);
         let data = bytes
             .get(start..end)
@@ -195,10 +222,12 @@ fn png(bytes: &[u8], turn: Turn) -> io::Result<Vec<u8>> {
     while let Some(head) = bytes.get(at..at + 8) {
         let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
         let kind = &head[4..8];
-        let end = at + 12 + length;
-        let data = bytes
-            .get(at + 8..at + 8 + length)
+        let end = at
+            .checked_add(12)
+            .and_then(|base| base.checked_add(length))
+            .filter(|&end| end <= bytes.len())
             .ok_or_else(|| invalid("a PNG cut short"))?;
+        let data = &bytes[at + 8..at + 8 + length];
         match kind {
             b"IHDR" => after_header = Some(end),
             b"eXIf" => {
@@ -249,7 +278,10 @@ fn turned_tiff(tiff: &[u8], turn: Turn) -> io::Result<Vec<u8>> {
         .map_err(|error| invalid(&format!("EXIF data not read: {error}")))?;
     let orientation = orientation_field(now);
     let mut writer = Writer::new();
-    for field in exif.fields().filter(|field| field.tag != Tag::Orientation) {
+    for field in exif
+        .fields()
+        .filter(|field| !(field.tag == Tag::Orientation && field.ifd_num == In::PRIMARY))
+    {
         writer.push_field(field);
     }
     writer.push_field(&orientation);
@@ -400,5 +432,80 @@ mod tests {
         }
         assert_eq!(exif_chunks, 1);
         assert_eq!(orientation, Some(6));
+    }
+
+    #[test]
+    fn png_with_truncated_crc_returns_error_instead_of_panicking() {
+        let mut base = Vec::new();
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut base),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let iend = base.len() - 12;
+        let exif = super::chunk(*b"eXIf", &super::new_tiff(Orientation::UPRIGHT).unwrap()).unwrap();
+        let mut truncated_exif_crc = [&base[..iend], &exif].concat();
+        truncated_exif_crc.truncate(truncated_exif_crc.len() - 2);
+        assert!(super::png(&truncated_exif_crc, Turn::Clockwise).is_err());
+
+        // Truncate inside IHDR's 4-byte CRC (signature=8, len+kind=8, ihdr=13, partial crc=2).
+        let truncated_ihdr_crc = &base[..8 + 8 + 13 + 2];
+        assert!(super::png(truncated_ihdr_crc, Turn::Clockwise).is_err());
+    }
+
+    #[test]
+    fn jpeg_with_fill_bytes_and_standalone_marker_rotates_existing_exif() {
+        let mut base = Vec::new();
+        image::RgbImage::from_pixel(4, 3, image::Rgb([10, 20, 30]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut base),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        let exif_seg = super::segment(&super::new_tiff(Orientation::UPRIGHT).unwrap()).unwrap();
+        // Insert a standalone TEM marker (0xFF 0x01) and extra 0xFF fill bytes before APP1.
+        let with_fill = [&base[..2], &[0xff, 0x01, 0xff, 0xff], &exif_seg, &base[2..]].concat();
+        let turned = super::jpeg(&with_fill, Turn::Clockwise).unwrap();
+        let mut reader = std::io::Cursor::new(turned);
+        let exif = exif::Reader::new()
+            .read_from_container(&mut reader)
+            .unwrap();
+        let orient = exif
+            .get_field(exif::Tag::Orientation, exif::In::PRIMARY)
+            .and_then(|f| f.value.get_uint(0));
+        assert_eq!(orient, Some(6));
+    }
+
+    #[test]
+    fn turn_preserves_symlink_and_updates_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let real_dir = dir.path().join("real");
+        let link_dir = dir.path().join("links");
+        std::fs::create_dir(&real_dir).unwrap();
+        std::fs::create_dir(&link_dir).unwrap();
+        let target = real_dir.join("photo.png");
+        let link = link_dir.join("alias.png");
+        image::RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255]))
+            .save(&target)
+            .unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        super::turn(&link, Turn::Clockwise).unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "symlink must remain a symlink"
+        );
+        let file = std::fs::File::open(&target).unwrap();
+        let exif = exif::Reader::new()
+            .read_from_container(&mut std::io::BufReader::new(file))
+            .unwrap();
+        let orient = exif
+            .get_field(exif::Tag::Orientation, exif::In::PRIMARY)
+            .and_then(|f| f.value.get_uint(0));
+        assert_eq!(orient, Some(6));
     }
 }

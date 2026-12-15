@@ -43,6 +43,9 @@ pub fn turned(bytes: &[u8], turn: Turn) -> io::Result<Vec<u8>> {
         .iter()
         .find(|found| found.kind == *b"meta")
         .ok_or_else(|| invalid("a HEIF file with no meta box"))?;
+    if meta.body + 4 > meta.end {
+        return Err(invalid("a HEIF box cut short"));
+    }
     let children = boxes(bytes, meta.body + 4..meta.end)?;
     let child = |kind: &[u8; 4]| children.iter().find(|found| found.kind == *kind).copied();
     let primary = primary(
@@ -221,6 +224,9 @@ fn number(bytes: &[u8], at: usize, size: usize) -> Option<u64> {
 
 /// Writes `value` big endian over the `size` bytes at `at`.
 fn put(bytes: &mut [u8], at: usize, size: usize, value: u64) -> io::Result<()> {
+    if size > 8 {
+        return Err(invalid("an invalid HEIF field size"));
+    }
     if size < 8 && value >> (size * 8) != 0 {
         return Err(invalid("an item moved past what its place can say"));
     }
@@ -384,6 +390,12 @@ fn locations(bytes: &[u8], iloc: Span) -> io::Result<Vec<Location>> {
     let nibble = |shift: u16| usize::from(sizes >> shift & 0xF);
     let (offset_size, length_size, base_size) = (nibble(12), nibble(8), nibble(4));
     let index_size = if version == 0 { 0 } else { nibble(0) };
+    if [offset_size, length_size, base_size, index_size]
+        .into_iter()
+        .any(|size| !matches!(size, 0 | 4 | 8))
+    {
+        return Err(invalid("an invalid HEIF field size"));
+    }
     let count = if version < 2 {
         u32::from(reader.u16()?)
     } else {
@@ -434,7 +446,11 @@ impl Location {
         } else {
             return None;
         };
-        let start = usize::try_from(from + self.base.value + offset.value).ok()?;
+        let start = usize::try_from(
+            from.checked_add(self.base.value)?
+                .checked_add(offset.value)?,
+        )
+        .ok()?;
         Some(start..start.checked_add(usize::try_from(length).ok()?)?)
     }
 
@@ -760,5 +776,37 @@ mod tests {
             lengths.push(bytes.len());
         }
         assert_eq!(lengths[0], lengths[2], "{lengths:?}");
+    }
+
+    #[test]
+    fn iloc_rejects_invalid_field_sizes_and_overflowing_extents() {
+        let overflow_location = super::Location {
+            id: 1,
+            in_file: true,
+            in_meta: false,
+            base: super::Field {
+                at: 0,
+                size: 8,
+                value: u64::MAX,
+            },
+            extents: vec![(
+                super::Field {
+                    at: 8,
+                    size: 8,
+                    value: 1,
+                },
+                16,
+            )],
+        };
+        assert_eq!(overflow_location.bytes(None), None);
+
+        let mut buf = [0u8; 16];
+        assert!(super::put(&mut buf, 0, 12, 42).is_err());
+
+        // iloc v0 with offset_size=12 (invalid > 8) and 0 items.
+        let iloc_body = [0, 0, 0, 0, 0xC0, 0x00, 0x00, 0x00];
+        let iloc = super::boxed(*b"iloc", &iloc_body).unwrap();
+        let span = super::boxes(&iloc, 0..iloc.len()).unwrap()[0];
+        assert!(locations(&iloc, span).is_err());
     }
 }

@@ -9,8 +9,8 @@ use std::{
 
 /// The endings of the files Frame shows, lower case.
 const PICTURES: &[&str] = &[
-    "avif", "bmp", "gif", "heic", "heif", "ico", "jpeg", "jpg", "jxl", "png", "svg", "svgz", "tif",
-    "tiff", "webp",
+    "avif", "bmp", "gif", "heic", "heif", "hif", "ico", "jfif", "jpe", "jpeg", "jpg", "jxl", "png",
+    "svg", "svgz", "tif", "tiff", "webp",
 ];
 
 /// Whether the file at `path` is a picture, by its name's ending.
@@ -23,7 +23,11 @@ pub fn is_picture(path: &Path) -> bool {
 /// The pictures beside the one at `path`, itself among them, in order;
 /// none past it when its folder cannot be read.
 pub fn beside(path: &Path) -> Vec<PathBuf> {
-    let mut pictures = within(path.parent().unwrap_or(Path::new(".")));
+    let folder = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut pictures = within(folder);
     if !pictures.iter().any(|picture| picture == path) {
         pictures.push(path.to_owned());
         pictures.sort_by(|a, b| ordered(a, b));
@@ -40,7 +44,11 @@ pub fn within(folder: &Path) -> Vec<PathBuf> {
     let mut keyed: Vec<(String, PathBuf)> = entries
         .filter_map(Result::ok)
         .filter(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."))
-        .filter(|entry| entry.file_type().is_ok_and(|kind| !kind.is_dir()))
+        .filter(|entry| {
+            entry
+                .file_type()
+                .is_ok_and(|kind| !(kind.is_dir() || kind.is_symlink() && entry.path().is_dir()))
+        })
         .map(|entry| entry.path())
         .filter(|path| is_picture(path))
         .map(|path| (name(&path), path))
@@ -175,5 +183,21 @@ mod tests {
         );
         assert_eq!(path_of("photo.png"), Some(PathBuf::from("photo.png")));
         assert_eq!(path_of("https://example.com/a.png"), None);
+    }
+
+    #[test]
+    fn symlink_directories_are_skipped_and_jpeg_heif_aliases_recognized() {
+        let folder = tempfile::tempdir().unwrap();
+        let sub = folder.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::os::unix::fs::symlink(&sub, folder.path().join("linked.png")).unwrap();
+        for name in ["a.jfif", "b.jpe", "c.hif"] {
+            std::fs::write(folder.path().join(name), b"").unwrap();
+        }
+        let listed: Vec<_> = super::within(folder.path())
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(listed, ["a.jfif", "b.jpe", "c.hif"]);
     }
 }
