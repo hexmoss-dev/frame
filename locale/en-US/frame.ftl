@@ -38,6 +38,8 @@ empty-no-picture-title = No Picture Open
 empty-no-picture-description = Open a picture to see it and the others in its folder.
 empty-unreadable-title = Picture Cannot Be Opened
 empty-unreadable-description = This file may be damaged or in an unsupported format.
+empty-unreadable-not-found = This file could not be found.
+empty-unreadable-permission = You do not have permission to open this file.
 
 toast-no-pictures-in-folder = No pictures in “{ $name }”
 toast-unsupported-file = “{ $name }” is not a supported picture
@@ -52,7 +54,11 @@ toast-cannot-flip = Cannot flip “{ $name }”
 toast-cannot-restore = Cannot put the picture back
 
 detail-dimensions = Dimensions
-detail-dimensions-value = { $width } × { $height } pixels
+detail-dimensions-value =
+    { $height ->
+        [one] { $width } × { $height } pixel
+       *[other] { $width } × { $height } pixels
+    }
 detail-size = Size
 detail-modified = Modified
 detail-taken = Taken
@@ -60,6 +66,11 @@ detail-camera = Camera
 detail-lens = Lens
 detail-exposure = Exposure
 detail-folder = Folder
+
+exposure-seconds = { $value }{"\u00A0"}s
+exposure-fraction-seconds = 1/{ $value }{"\u00A0"}s
+exposure-iso = ISO{"\u00A0"}{ $value }
+exposure-focal-length = { $value }{"\u00A0"}mm
 
 size-bytes =
     { $count ->

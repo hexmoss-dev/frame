@@ -38,6 +38,8 @@ empty-no-picture-title = Зображення не відкрито
 empty-no-picture-description = Відкрийте зображення, щоб переглядати його та інші в тій самій теці.
 empty-unreadable-title = Не вдалося відкрити зображення
 empty-unreadable-description = Цей файл може бути пошкоджений або мати непідтримуваний формат.
+empty-unreadable-not-found = Цей файл не знайдено.
+empty-unreadable-permission = У вас немає дозволу на відкриття цього файлу.
 
 toast-no-pictures-in-folder = У теці «{ $name }» немає зображень
 toast-unsupported-file = «{ $name }» не є підтримуваним зображенням
@@ -66,6 +68,11 @@ detail-camera = Камера
 detail-lens = Об’єктив
 detail-exposure = Експозиція
 detail-folder = Тека
+
+exposure-seconds = { $value }{"\u00A0"}с
+exposure-fraction-seconds = 1/{ $value }{"\u00A0"}с
+exposure-iso = ISO{"\u00A0"}{ $value }
+exposure-focal-length = { $value }{"\u00A0"}мм
 
 size-bytes =
     { $count ->

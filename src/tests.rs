@@ -777,72 +777,98 @@ fn returned_does_not_duplicate_existing_folder_entry() {
 
 #[test]
 fn failed_read_whole_does_not_lock_out_retry() {
+    use meridian_toolkit::App;
+
     let folder = tempfile::tempdir().unwrap();
     let path = png(folder.path(), "large.png", (2400, 1800));
-    let mut frame = opened(&path);
-    frame.send(Message::Actual);
-    let generation = frame.with(|app| {
-        app.larger
-            .as_ref()
-            .and_then(|larger| larger.reading.as_ref().map(|(token, _)| *token))
-    });
-    let generation = generation.expect("larger decode in flight");
+    let frame = AppDriver::new(|sender| Frame::new(sender, None));
+    let mut unit = Frame::new(frame.sender(), None);
+    unit.folder = vec![path.clone()];
+    unit.pictures.insert(
+        path.clone(),
+        Picture::Read {
+            own: (2400, 1800),
+            size: (800, 600),
+            drawing: false,
+            frames: vec![(None, std::time::Duration::ZERO)],
+        },
+    );
+    unit.fit();
 
-    // Stale generation is ignored without canceling the live task.
-    frame.send(Message::ReadWhole(
+    assert!(unit.update_changed(Message::Actual));
+    let generation = unit
+        .larger
+        .as_ref()
+        .and_then(|larger| larger.reading.as_ref().map(|(token, _)| *token))
+        .expect("larger decode in flight");
+
+    assert!(!unit.update_changed(Message::ReadWhole(
         path.clone(),
         generation - 1,
         Err("stale".into()),
-    ));
-    assert!(frame.with(|app| app.larger.as_ref().is_some_and(|l| l.reading.is_some())));
+    )));
+    assert!(unit.larger.as_ref().is_some_and(|l| l.reading.is_some()));
 
-    frame.send(Message::ReadWhole(
+    assert!(unit.update_changed(Message::ReadWhole(
         path,
         generation,
         Err("decode failed".into()),
-    ));
-    frame.send(Message::Actual);
+    )));
+    assert!(unit.update_changed(Message::Actual));
     assert!(
-        frame.with(|app| app.larger.as_ref().is_some_and(|l| l.reading.is_some())),
+        unit.larger.as_ref().is_some_and(|l| l.reading.is_some()),
         "a failed larger decode must not permanently block retries"
     );
 }
 
 #[test]
 fn stale_read_and_details_responses_are_ignored() {
+    use meridian_toolkit::App;
+
     let folder = tempfile::tempdir().unwrap();
     let path = png(folder.path(), "pic.png", (40, 30));
-    let mut frame = opened(&path);
-
-    frame.send(Message::Turned(
+    let frame = AppDriver::new(|sender| Frame::new(sender, None));
+    let mut unit = Frame::new(frame.sender(), None);
+    unit.folder = vec![path.clone()];
+    unit.pictures.insert(
         path.clone(),
-        crate::orientation::Turn::Clockwise,
-        Ok(()),
-    ));
-    let read_gen = frame.with(|app| app.reading[&path].0);
-    frame.send(Message::Read(
+        Picture::Read {
+            own: (40, 30),
+            size: (40, 30),
+            drawing: false,
+            frames: vec![(None, std::time::Duration::ZERO)],
+        },
+    );
+
+    unit.read_anyway(path.clone());
+    let read_gen = unit.reading[&path].0;
+    assert!(!unit.update_changed(Message::Read(
         path.clone(),
         read_gen - 1,
-        Err("stale error".into()),
-    ));
-    assert!(
-        frame.with(|app| {
-            app.reading.contains_key(&path)
-                && matches!(app.pictures.get(&path), Some(Picture::Read { .. }))
+        Err(super::ReadFailure {
+            reason: super::UnreadableReason::DamagedOrUnsupported,
+            detail: "stale error".into(),
         }),
+    )));
+    assert!(
+        unit.reading.contains_key(&path)
+            && matches!(unit.pictures.get(&path), Some(Picture::Read { .. })),
         "stale Read must neither clear active task nor overwrite cached picture"
     );
 
-    frame.send(Message::Details);
-    let detail_gen = frame.with(|app| app.detailing.as_ref().map(|(token, _)| *token));
-    let detail_gen = detail_gen.expect("details task in flight");
+    assert!(unit.update_changed(Message::Details));
+    let detail_gen = unit
+        .detailing
+        .as_ref()
+        .map(|(token, _)| *token)
+        .expect("details task in flight");
     let stale_details = crate::details::Details {
         camera: Some("Stale Camera".into()),
         ..crate::details::Details::default()
     };
-    frame.send(Message::Detailed(path, detail_gen - 1, stale_details));
+    assert!(!unit.update_changed(Message::Detailed(path, detail_gen - 1, stale_details)));
     assert!(
-        frame.with(|app| app.detailing.is_some() && app.details.is_none()),
+        unit.detailing.is_some() && unit.details.is_none(),
         "stale Detailed must not overwrite live details lookup"
     );
 }
@@ -918,5 +944,84 @@ fn dropping_non_picture_file_does_not_report_empty_folder() {
         frame.shows("“notes.txt” is not a supported picture"),
         "expected unsupported-file toast: {:?}",
         frame.texts()
+    );
+}
+
+#[test]
+fn missing_picture_reports_not_found_and_omits_zero_byte_size() {
+    let folder = tempfile::tempdir().unwrap();
+    let missing = folder.path().join("missing.png");
+    let mut frame = opened(&missing);
+    assert!(
+        frame.shows("This file could not be found."),
+        "missing file should explain that it was not found: {:?}",
+        frame.texts()
+    );
+    frame.send(Message::Details);
+    frame.run_until("details finished", |d| {
+        d.with(|app| app.detailing.is_none())
+    });
+    assert!(
+        !frame.shows("0 bytes"),
+        "missing file must not show 0 bytes: {:?}",
+        frame.texts()
+    );
+}
+
+#[test]
+fn fullscreen_transitions_manage_auto_hide_empty_toolbar_and_shortcuts() {
+    use meridian_toolkit::{WindowGeometry, WindowState};
+
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "a.png", (10, 10)));
+
+    let mut fullscreen = WindowState::default();
+    fullscreen.fullscreen = true;
+    frame.set_window_state(fullscreen);
+    frame.send(Message::WindowChanged(
+        WindowGeometry::new(960.0, 680.0).state(fullscreen),
+    ));
+    assert!(
+        frame.with(|app| app.rest.is_some()),
+        "entering fullscreen via compositor should arm toolbar auto-hide"
+    );
+    frame.press("Window Menu");
+    frame.press("Keyboard Shortcuts");
+    assert!(
+        frame.shows("Leave Fullscreen"),
+        "fullscreen shortcuts should include Leave Fullscreen: {:?}",
+        frame.texts()
+    );
+
+    frame.send(Message::WindowChanged(
+        WindowGeometry::new(960.0, 680.0).state(WindowState::default()),
+    ));
+    assert!(
+        frame.with(|app| app.rest.is_none() && !app.resting),
+        "leaving fullscreen should cancel the auto-hide timer"
+    );
+
+    let mut empty_frame = AppDriver::new(|sender| Frame::new(sender, None));
+    empty_frame.set_window_state(fullscreen);
+    assert!(empty_frame.shows("Leave Fullscreen"));
+    assert!(
+        !empty_frame.shows("Previous Picture") && !empty_frame.shows("Next Picture"),
+        "empty fullscreen window must not show disabled Previous/Next buttons: {:?}",
+        empty_frame.texts()
+    );
+    assert!(
+        !empty_frame.with(|app| app.uses_dark_canvas(true)),
+        "empty fullscreen state must keep themed background for Light-mode contrast"
+    );
+
+    let broken = folder.path().join("missing-fullscreen.png");
+    let unreadable = opened(&broken);
+    assert!(
+        !unreadable.with(|app| app.uses_dark_canvas(true)),
+        "unreadable fullscreen state must keep themed background for Light-mode contrast"
+    );
+    assert!(
+        frame.with(|app| app.uses_dark_canvas(true)),
+        "readable fullscreen picture uses dark canvas"
     );
 }

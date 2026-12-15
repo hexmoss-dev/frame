@@ -12,7 +12,7 @@ use crate::tr;
 /// say is none.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Details {
-    pub bytes: u64,
+    pub bytes: Option<u64>,
     pub modified: Option<civil::DateTime>,
     pub taken: Option<civil::DateTime>,
     pub camera: Option<String>,
@@ -30,7 +30,7 @@ pub fn read(path: &Path) -> Details {
         .and_then(|metadata| metadata.modified().ok())
         .and_then(local);
     let mut details = Details {
-        bytes: metadata.map_or(0, |metadata| metadata.len()),
+        bytes: metadata.as_ref().map(std::fs::Metadata::len),
         modified,
         ..Details::default()
     };
@@ -66,20 +66,28 @@ pub fn read(path: &Path) -> Details {
     if let Some((num, denom)) = rational(Tag::FNumber).filter(|(_, denom)| *denom > 0) {
         exposure.push(format!("ƒ/{}", trimmed(f64::from(num) / f64::from(denom))));
     }
-    if let Some((num, denom)) = rational(Tag::ExposureTime).filter(|(num, _)| *num > 0) {
+    if let Some((num, denom)) =
+        rational(Tag::ExposureTime).filter(|(num, denom)| *num > 0 && *denom > 0)
+    {
         exposure.push(if num >= denom {
-            format!("{}\u{a0}s", trimmed(f64::from(num) / f64::from(denom)))
+            tr!(
+                "exposure-seconds",
+                value = trimmed(f64::from(num) / f64::from(denom))
+            )
         } else {
-            format!("1/{}\u{a0}s", (f64::from(denom) / f64::from(num)).round())
+            tr!(
+                "exposure-fraction-seconds",
+                value = (f64::from(denom) / f64::from(num)).round()
+            )
         });
     }
     if let Some(iso) = whole(Tag::PhotographicSensitivity) {
-        exposure.push(format!("ISO\u{a0}{iso}"));
+        exposure.push(tr!("exposure-iso", value = iso));
     }
     if let Some((num, denom)) = rational(Tag::FocalLength).filter(|(_, denom)| *denom > 0) {
-        exposure.push(format!(
-            "{}\u{a0}mm",
-            trimmed(f64::from(num) / f64::from(denom))
+        exposure.push(tr!(
+            "exposure-focal-length",
+            value = trimmed(f64::from(num) / f64::from(denom))
         ));
     }
     details.exposure = (!exposure.is_empty()).then(|| exposure.join(" · "));
@@ -222,5 +230,49 @@ mod tests {
             abbreviate_home(Path::new("/home/alex/Pictures"), None),
             "/home/alex/Pictures"
         );
+    }
+
+    #[test]
+    fn zero_denominator_exposure_time_is_omitted() {
+        use exif::{Field, In, Rational, Tag, Value, experimental::Writer};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([10, 20, 30]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut jpeg),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        let fields = [
+            Field {
+                tag: Tag::FNumber,
+                ifd_num: In::PRIMARY,
+                value: Value::Rational(vec![Rational { num: 28, denom: 10 }]),
+            },
+            Field {
+                tag: Tag::ExposureTime,
+                ifd_num: In::PRIMARY,
+                value: Value::Rational(vec![Rational { num: 1, denom: 0 }]),
+            },
+        ];
+        let mut writer = Writer::new();
+        for field in &fields {
+            writer.push_field(field);
+        }
+        let mut tiff = std::io::Cursor::new(Vec::new());
+        writer.write(&mut tiff, false).unwrap();
+        let exif = [b"Exif\0\0".as_slice(), tiff.get_ref()].concat();
+        let length = u16::try_from(exif.len() + 2).unwrap().to_be_bytes();
+        let app1 = [&[0xff, 0xe1], length.as_slice(), &exif].concat();
+        let path = dir.path().join("bad-exposure.jpg");
+        std::fs::write(&path, [&jpeg[..2], &app1, &jpeg[2..]].concat()).unwrap();
+
+        let details = super::read(&path);
+        assert_eq!(details.exposure.as_deref(), Some("ƒ/2.8"));
+        assert!(details.bytes.is_some());
+
+        let missing = super::read(&dir.path().join("missing.jpg"));
+        assert_eq!(missing.bytes, None);
     }
 }

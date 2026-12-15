@@ -113,6 +113,41 @@ pub enum DroppedTarget {
     Unsupported(PathBuf),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnreadableReason {
+    NotFound,
+    PermissionDenied,
+    DamagedOrUnsupported,
+}
+
+impl UnreadableReason {
+    fn from_load_error(error: &meridian_picture::LoadError) -> Self {
+        match error {
+            meridian_picture::LoadError::File(io_error) => match io_error.kind() {
+                std::io::ErrorKind::NotFound => Self::NotFound,
+                std::io::ErrorKind::PermissionDenied => Self::PermissionDenied,
+                _ => Self::DamagedOrUnsupported,
+            },
+            _ => Self::DamagedOrUnsupported,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ReadFailure {
+    reason: UnreadableReason,
+    detail: String,
+}
+
+impl ReadFailure {
+    fn from_load_error(error: &meridian_picture::LoadError) -> Self {
+        Self {
+            reason: UnreadableReason::from_load_error(error),
+            detail: error.to_string(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub enum Message {
     Open(PathBuf),
@@ -129,7 +164,7 @@ pub enum Message {
     /// The pictures in the folder of the one opened.
     Listed(PathBuf, Vec<PathBuf>),
     /// A picture read to show, or why not.
-    Read(PathBuf, u64, Result<Arc<Decoded>, String>),
+    Read(PathBuf, u64, Result<Arc<Decoded>, ReadFailure>),
     /// A picture read larger, as it is zoomed into.
     ReadWhole(PathBuf, u64, Result<Arc<Decoded>, String>),
     Step(isize),
@@ -192,7 +227,7 @@ enum Picture {
         drawing: bool,
         frames: Vec<(Option<Image>, Duration)>,
     },
-    Unreadable,
+    Unreadable(UnreadableReason),
 }
 
 /// The picture shown read larger than to show it whole: as many pixels
@@ -210,6 +245,12 @@ struct Larger {
 enum DropState {
     Idle,
     Hovering,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowMode {
+    Windowed,
+    Fullscreen,
 }
 
 struct Frame {
@@ -239,6 +280,9 @@ struct Frame {
     /// The window's scale and whether it is fullscreen, as last described.
     screen: Cell<f32>,
     fullscreen: Cell<bool>,
+    /// Last fullscreen state observed via `WindowChanged`, used to detect
+    /// compositor fullscreen transitions even after `body` updates `fullscreen`.
+    window_mode: WindowMode,
     /// How many frames of a moving picture were shown, and the count of
     /// pictures shown, which tells a tick for one left behind.
     played: usize,
@@ -302,6 +346,7 @@ impl Frame {
             pointer: None,
             screen: Cell::new(1.0),
             fullscreen: Cell::new(false),
+            window_mode: WindowMode::Windowed,
             played: 0,
             shown: 0,
             ticking: None,
@@ -642,7 +687,9 @@ impl Frame {
             Message::Read(
                 read,
                 generation,
-                decoded.map(Arc::new).map_err(|error| error.to_string()),
+                decoded
+                    .map(Arc::new)
+                    .map_err(|error| ReadFailure::from_load_error(&error)),
             )
         });
         self.reading.insert(path, (generation, task));
@@ -664,7 +711,7 @@ impl Frame {
         &mut self,
         path: PathBuf,
         generation: u64,
-        read: Result<Arc<Decoded>, String>,
+        read: Result<Arc<Decoded>, ReadFailure>,
     ) -> bool {
         if self
             .reading
@@ -677,13 +724,13 @@ impl Frame {
         let picture = match read {
             Ok(decoded) if decoded.frames.is_empty() => {
                 tracing::warn!("cannot read {}: no frames decoded", path.display());
-                Picture::Unreadable
+                Picture::Unreadable(UnreadableReason::DamagedOrUnsupported)
             }
             Ok(decoded) => {
                 let frames = self.images(&decoded);
                 if self.display.is_some() && frames.iter().all(|(image, _)| image.is_none()) {
                     tracing::warn!("cannot upload {} to display", path.display());
-                    Picture::Unreadable
+                    Picture::Unreadable(UnreadableReason::DamagedOrUnsupported)
                 } else {
                     Picture::Read {
                         own: decoded.own,
@@ -693,9 +740,9 @@ impl Frame {
                     }
                 }
             }
-            Err(error) => {
-                tracing::warn!("cannot read {}: {error}", path.display());
-                Picture::Unreadable
+            Err(failure) => {
+                tracing::warn!("cannot read {}: {}", path.display(), failure.detail);
+                Picture::Unreadable(failure.reason)
             }
         };
         let current = self.current() == Some(path.as_path());
@@ -1088,7 +1135,23 @@ impl Frame {
                         self.tick();
                     }
                 }
-                return false;
+                let next_mode = if geometry.state.fullscreen {
+                    WindowMode::Fullscreen
+                } else {
+                    WindowMode::Windowed
+                };
+                let fullscreen_changed = next_mode != self.window_mode;
+                if fullscreen_changed {
+                    self.window_mode = next_mode;
+                    self.fullscreen.set(geometry.state.fullscreen);
+                    if geometry.state.fullscreen {
+                        self.wake();
+                    } else {
+                        self.resting = false;
+                        self.rest = None;
+                    }
+                }
+                return fullscreen_changed;
             }
             Message::ScaleChanged(scale) => {
                 if !scale.is_finite() || scale <= 0.0 {
@@ -1150,7 +1213,12 @@ impl Frame {
             }
             Message::Fullscreen(fullscreen) => {
                 self.sender.fullscreen(fullscreen);
-                self.wake();
+                if fullscreen {
+                    self.wake();
+                } else {
+                    self.resting = false;
+                    self.rest = None;
+                }
             }
             Message::Rested(moves) => {
                 let was_resting = self.resting;
@@ -1361,12 +1429,19 @@ impl Frame {
             .into()
     }
 
+    fn uses_dark_canvas(&self, fullscreen: bool) -> bool {
+        fullscreen
+            && self.current().is_some_and(|path| {
+                !matches!(self.pictures.get(path), Some(Picture::Unreadable(_)))
+            })
+    }
+
     fn page(&self, cx: &Context, resting: bool) -> Page<Message> {
         let fullscreen = cx.fullscreen();
         let mut page = Page::new(self.picture_room(cx, resting))
             .under_toolbar()
             .toolbar_hidden(resting);
-        if fullscreen {
+        if self.uses_dark_canvas(fullscreen) {
             page = page.background([0.0, 0.0, 0.0, 1.0]);
         }
         if let Some(path) = self.current() {
@@ -1379,7 +1454,7 @@ impl Frame {
                 ));
             }
         }
-        if self.current().is_some() || fullscreen {
+        if self.current().is_some() {
             page = page
                 .action(
                     icon_button("go-previous-symbolic", tr!("action-previous-picture"))
@@ -1390,14 +1465,16 @@ impl Frame {
                     icon_button("go-next-symbolic", tr!("action-next-picture"))
                         .enabled(self.at + 1 < self.folder.len())
                         .on_press(Message::Step(1)),
-                )
-                .action(if fullscreen {
-                    icon_button("view-restore-symbolic", tr!("action-leave-fullscreen"))
-                        .on_press(Message::Fullscreen(false))
-                } else {
-                    icon_button("view-fullscreen-symbolic", tr!("action-fullscreen"))
-                        .on_press(Message::Fullscreen(true))
-                });
+                );
+        }
+        if self.current().is_some() || fullscreen {
+            page = page.action(if fullscreen {
+                icon_button("view-restore-symbolic", tr!("action-leave-fullscreen"))
+                    .on_press(Message::Fullscreen(false))
+            } else {
+                icon_button("view-fullscreen-symbolic", tr!("action-fullscreen"))
+                    .on_press(Message::Fullscreen(true))
+            });
         }
         page
     }
@@ -1409,6 +1486,7 @@ impl Frame {
                 bindings.iter().map(|key| (*key).to_owned()).collect(),
             )
         };
+        let fullscreen = self.fullscreen.get();
         let mut items = vec![keys(tr!("shortcut-open"), &["<Control>o"])];
         if self.current().is_some() {
             items.push(keys(tr!("action-copy"), &["<Control>c"]));
@@ -1431,7 +1509,13 @@ impl Frame {
                     keys(tr!("shortcut-actual-size"), &["1"]),
                 ]);
             }
-            items.push(keys(tr!("action-fullscreen"), &["F11"]));
+            if fullscreen {
+                items.push(keys(tr!("action-leave-fullscreen"), &["F11", "Escape"]));
+            } else {
+                items.push(keys(tr!("action-fullscreen"), &["F11"]));
+            }
+        } else if fullscreen {
+            items.push(keys(tr!("action-leave-fullscreen"), &["F11", "Escape"]));
         }
         vec![ShortcutSection {
             title: "Frame".to_owned(),
@@ -1496,9 +1580,14 @@ impl Frame {
         };
         match self.pictures.get(path) {
             None => spinner().center(),
-            Some(Picture::Unreadable) => {
+            Some(Picture::Unreadable(reason)) => {
+                let description = match reason {
+                    UnreadableReason::NotFound => tr!("empty-unreadable-not-found"),
+                    UnreadableReason::PermissionDenied => tr!("empty-unreadable-permission"),
+                    UnreadableReason::DamagedOrUnsupported => tr!("empty-unreadable-description"),
+                };
                 empty_state("image-missing-symbolic", tr!("empty-unreadable-title"))
-                    .description(tr!("empty-unreadable-description"))
+                    .description(description)
                     .into()
             }
             Some(Picture::Read { frames, .. }) => {
@@ -1553,7 +1642,9 @@ impl Frame {
         }
         let mut camera = Vec::new();
         if let Some((_, details)) = self.details.as_ref().filter(|(read, _)| read == path) {
-            file.push(detail(tr!("detail-size"), details::size(details.bytes)));
+            file.extend(
+                (details.bytes).map(|bytes| detail(tr!("detail-size"), details::size(bytes))),
+            );
             file.extend(
                 (details.modified).map(|at| detail(tr!("detail-modified"), details::written(at))),
             );
@@ -1568,10 +1659,14 @@ impl Frame {
                 (details.exposure.clone()).map(|exposure| detail(tr!("detail-exposure"), exposure)),
             );
         }
-        file.extend(
-            path.parent()
-                .map(|folder| detail(tr!("detail-folder"), details::folder_display(folder))),
-        );
+        let folder = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        file.push(detail(
+            tr!("detail-folder"),
+            details::folder_display(folder),
+        ));
         let content = col![
             label(name(path))
                 .font(Font::HEADING)

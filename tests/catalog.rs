@@ -143,6 +143,10 @@ fn assert_plurals_for(lang: &str) {
             assert_eq!(tr!(@ catalog, "size-bytes", count = 1_u64), "1 byte");
             assert_eq!(tr!(@ catalog, "size-bytes", count = 2_u64), "2 bytes");
             assert_eq!(
+                tr!(@ catalog, "detail-dimensions-value", width = 1_u32, height = 1_u32),
+                "1 × 1 pixel"
+            );
+            assert_eq!(
                 tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 30_u32),
                 "40 × 30 pixels"
             );
