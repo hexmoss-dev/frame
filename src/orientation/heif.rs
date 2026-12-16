@@ -27,9 +27,11 @@ pub fn is_heif(bytes: &[u8]) -> bool {
     // The second word is the minor version, no brand.
     ftyp.kind == *b"ftyp"
         && bytes[ftyp.body..ftyp.end]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .enumerate()
-            .any(|(at, brand)| at != 1 && BRANDS.iter().any(|known| known.as_slice() == brand))
+            .any(|(at, brand)| at != 1 && BRANDS.contains(&brand))
 }
 
 /// The HEIF file `bytes` with `turn` done to its primary picture.

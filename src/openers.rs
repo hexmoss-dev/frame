@@ -97,6 +97,6 @@ mod tests {
             .collect()
         };
         assert_eq!(names("/pictures/cat.png"), ["Paint", "Editor"]);
-        assert!(names("/notes.txt").is_empty());
+        assert_eq!(names("/notes.txt"), [] as [&str; 0]);
     }
 }

@@ -89,39 +89,39 @@ impl Decoded {
 /// order.
 fn argb(picture: Picture) -> Vec<u8> {
     let mut pixels = picture.pixels;
-    let mut chunks = pixels.chunks_exact_mut(256);
-    for block in &mut chunks {
-        if block.chunks_exact(4).all(|pixel| pixel[3] == 255) {
+    let (chunks, remainder) = pixels.as_chunks_mut::<256>();
+    for block in chunks {
+        if block.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255) {
             swizzle_opaque(block);
         } else {
             premultiply_block(block);
         }
     }
-    premultiply_block(chunks.into_remainder());
+    premultiply_block(remainder);
     pixels
 }
 
 fn swizzle_opaque(block: &mut [u8]) {
     #[cfg(target_endian = "little")]
     {
-        for pixel in block.chunks_exact_mut(4) {
+        for pixel in block.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
     }
     #[cfg(not(target_endian = "little"))]
     {
-        for pixel in block.chunks_exact_mut(4) {
+        for pixel in block.as_chunks_mut::<4>().0 {
             let word = 0xff00_0000
                 | (u32::from(pixel[0]) << 16)
                 | (u32::from(pixel[1]) << 8)
                 | u32::from(pixel[2]);
-            pixel.copy_from_slice(&word.to_ne_bytes());
+            *pixel = word.to_ne_bytes();
         }
     }
 }
 
 fn premultiply_block(block: &mut [u8]) {
-    for pixel in block.chunks_exact_mut(4) {
+    for pixel in block.as_chunks_mut::<4>().0 {
         let alpha = u32::from(pixel[3]);
         let word = if alpha == 255 {
             0xff00_0000
@@ -136,7 +136,7 @@ fn premultiply_block(block: &mut [u8]) {
                 | (premultiply_channel(pixel[1], alpha) << 8)
                 | premultiply_channel(pixel[2], alpha)
         };
-        pixel.copy_from_slice(&word.to_ne_bytes());
+        *pixel = word.to_ne_bytes();
     }
 }
 
