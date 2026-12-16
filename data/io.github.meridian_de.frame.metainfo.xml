@@ -53,8 +53,8 @@
   <releases>
     <release version="0.1.0" date="2026-12-13">
       <description>
-        <p>First standalone release of Frame for the Meridian desktop on meridian-toolkit 0.4.0 with sandboxed picture decoding, natural folder browsing, zoom and pan, fullscreen viewing, details sidebar, lossless EXIF and HEIF rotation, file actions, and English and Ukrainian localization.</p>
-        <p xml:lang="uk">Перший окремий випуск Frame для робочого столу Meridian на базі meridian-toolkit 0.4.0 з ізольованим декодуванням зображень, переглядом теки в природному порядку, масштабуванням і переміщенням, повноекранним режимом, панеллю подробиць, поворотом без втрат для EXIF та HEIF, діями з файлами й українською та англійською локалізацією.</p>
+        <p>First standalone release of Frame for the Meridian desktop with sandboxed picture decoding, natural folder browsing, zoom and pan, fullscreen viewing, details sidebar, lossless EXIF and HEIF rotation, file actions, and English and Ukrainian localization.</p>
+        <p xml:lang="uk">Перший окремий випуск Frame для робочого столу Meridian з ізольованим декодуванням зображень, переглядом теки в природному порядку, масштабуванням і переміщенням, повноекранним режимом, панеллю подробиць, поворотом без втрат для EXIF та HEIF, діями з файлами й українською та англійською локалізацією.</p>
       </description>
     </release>
   </releases>
