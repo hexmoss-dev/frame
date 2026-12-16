@@ -2,63 +2,42 @@
 
 The picture viewer of the Meridian desktop, written in Rust on `meridian-toolkit`.
 
-Frame shows one picture at a time and steps through the others in its folder in
-natural name order, sorting embedded numbers by value. Pictures decode at their
-displayed size and reload at full resolution only when zoomed in, so folders of
-large photos open and step quickly; adjacent pictures are read ahead. Animated
-GIF, WebP, and PNG files play in place. Decoding runs in
-`meridian-picture-loader`, a separate sandboxed process per file that cannot
-open paths or access the network. Supported formats are PNG, JPEG, GIF, WebP,
-TIFF, BMP, ICO, JPEG XL, and SVG, plus HEIC and AVIF (including transparency)
-when `libde265` and `libdav1d` are installed.
+## What it does
 
-Dropping a picture onto the window opens it alongside the other pictures in its
-folder. Dropping a folder opens its first picture.
+- Shows one picture at a time and steps through the others in its folder in natural name order, reading adjacent pictures ahead.
+- Decodes PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL, and SVG (including animated GIF, WebP, and PNG), plus HEIC and AVIF with transparency when `libde265` and `libdav1d` are installed, inside the sandboxed `meridian-picture-loader` helper.
+- Decodes at the displayed size and reloads at full resolution on zoom, with scroll-wheel, pinch, drag-to-pan, swipe-to-step, double-click fit/actual toggle, and auto-hiding fullscreen chrome.
+- Opens pictures and folders from the command line, file chooser, or drag-and-drop.
+- Shows dimensions, file size, dates, folder, and EXIF camera metadata on demand in the details sidebar (`F8`).
+- Losslessly rotates and flips JPEG, PNG, and TIFF via EXIF orientation and HEIC/AVIF via container transform properties, alongside Move to Trash with Undo, Copy, Open With, and Set as Wallpaper.
 
-The scroll wheel, touchpad pinch, or touch gestures zoom around the pointer;
-dragging pans a zoomed picture or swipes across a fitted picture to step to the
-next one. Double-clicking or double-tapping toggles between fit-to-window and
-actual size. In fullscreen mode, the toolbar and cursor hide while the pointer
-rests.
+> [!NOTE]
+> Frame runs natively on Wayland and requires a Vulkan loader and `meridian-picture-loader`.
 
-Pressing F8, or choosing Show Details from the window menu, opens a sidebar
-showing dimensions, file size, file dates, folder, and EXIF metadata (capture
-date, camera, lens, and exposure). Metadata is read from disk only while the
-sidebar is open.
+## Packages
 
-Delete moves the current picture to the trash and advances to the next one, with
-Undo in the toast to put it back. Ctrl+C copies the file URI to the clipboard.
-Open With in the window menu lists other installed apps for the file's MIME
-type, with user-preferred apps first. Set as Wallpaper sends the picture through
-the desktop portal.
-
-Rotating or flipping a JPEG, PNG, or TIFF updates the file's EXIF orientation
-tag without re-encoding pixels. Rotating or flipping a HEIC or AVIF updates its
-container transform properties along with its thumbnail, alpha plane, and EXIF
-orientation.
-
-## Installing
-
-On Fedora, install from the `sachesi/meridian` Copr repository:
+On Fedora, from [Copr](https://copr.fedorainfracloud.org/coprs/sachesi/meridian/):
 
     sudo dnf copr enable sachesi/meridian
     sudo dnf install frame
 
-## Building from source
+Fedora packages and offline crate archives are also attached to each [release](https://github.com/meridian-de/frame/releases).
+
+## Building
 
     just build
     sudo just install                   # prefix /usr/local
     just prefix=$HOME/.local build install
     just set-default                    # once, per user
 
-Building requires Rust 1.92 or newer, `just`, `gcc`, and development headers for
-`fontconfig`, `wayland-client`, and `xkbcommon`. Running requires a Wayland
-session, a Vulkan loader, and `meridian-picture-loader` (override the helper
-path with `MERIDIAN_PICTURE_LOADER`). `just run` starts the debug build without
-installing it, `just set-default` registers Frame for all supported image MIME
-types, and `just uninstall` removes what `install` put in place with the same
-prefix.
+Building requires Rust 1.92 or newer, `just`, `gcc`, and development packages for `fontconfig`, `wayland-client`, and `xkbcommon`. [docs/installing.md](docs/installing.md) covers dependencies, staging with `DESTDIR`, and removal.
+
+## Documentation
+
+- [Installing](docs/installing.md)
+- [Using Frame](docs/usage.md)
+- [Contributing](CONTRIBUTING.md)
 
 The interface is available in English and Ukrainian.
 
-Licensed under GPL-3.0-or-later.
+Frame is free software under the GNU General Public License, version 3 or later; see [LICENSE](LICENSE).
