@@ -1,7 +1,9 @@
 %global app_id io.github.meridian_de.frame
+# Line-table debuginfo preserves -debuginfo/-debugsource packages with half the link memory.
+%global rustflags_debuginfo 1
 
 Name:           frame
-# The release workflow sets Version to the tag it builds.
+# The release workflow and Copr set Version to the tag they build.
 Version:        0.1.0
 Release:        1%{?dist}
 Summary:        Look at pictures
@@ -58,10 +60,6 @@ trash with undo, clipboard file copy, Open With, and Set as Wallpaper.
 find vendor -type f \( -name '*.rs' -o -name '*.c' -o -name '*.h' \) -perm /111 -exec chmod -x {} +
 
 %build
-# Limit concurrent thin-LTO debuginfo=2 rustc links to fit builder memory.
-# Export RPM_BUILD_NCPUS explicitly because RPM 6 expands %%{_smp_mflags} to it.
-%constrain_build -m 8192
-export RPM_BUILD_NCPUS="%{_smp_build_ncpus}"
 %{cargo_build}
 
 %cargo_license_summary
@@ -112,4 +110,4 @@ test -x %{buildroot}%{_bindir}/frame
 %changelog
 * Sun Dec 13 2026 sachesi <xsachesi@pm.me> - 0.1.0-1
 - Initial standalone Fedora package for Frame under io.github.meridian_de.frame
-- Build with cargo-rpm-macros against Meridian 0.2.1 crates and Fluent catalogs
+- Build with cargo-rpm-macros against Meridian 0.4.0 crates and Fluent catalogs
