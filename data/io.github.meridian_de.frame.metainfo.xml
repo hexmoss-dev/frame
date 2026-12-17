@@ -68,6 +68,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.1" date="2026-12-17">
+      <description>
+        <p>Pointer double-clicking on a picture toggles fullscreen at both fit and zoomed scales while touch double-taps keep the fit and actual-size zoom toggle, and Frame builds against Meridian 0.6.0.</p>
+        <p xml:lang="uk">Подвійне клацання мишею на зображенні перемикає повноекранний режим за будь-якого масштабу, подвійний дотик і далі перемикає масштаб між заповненням і фактичним розміром, а Frame збирається з Meridian 0.6.0.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-17">
       <description>
         <p>First standalone release of Frame for the Meridian desktop with sandboxed picture decoding, natural folder browsing, zoom and pan, fullscreen viewing, details sidebar, lossless EXIF and HEIF rotation, file actions, and English and Ukrainian localization.</p>
