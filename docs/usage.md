@@ -16,8 +16,8 @@ Supported formats are PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL, and SVG, pl
 
 - Scroll wheel, `Ctrl` with touchpad scroll, or touchpad/touchscreen pinch zooms around the pointer.
 - Dragging pans a zoomed picture. Dragging across a picture that fits the window swipes to the previous or next picture.
-- Double-clicking or double-tapping toggles between fit-to-window and actual size (100%).
-- In fullscreen mode (`F11`), the toolbar and pointer hide after two seconds of rest and reappear on movement.
+- Double-tapping on a touchscreen toggles between fit-to-window and actual size (100%).
+- Double-clicking a picture or pressing `F11` toggles fullscreen mode. In fullscreen mode, the toolbar and pointer hide after two seconds of rest and reappear on movement.
 
 ## Details sidebar
 

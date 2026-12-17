@@ -1025,3 +1025,190 @@ fn fullscreen_transitions_manage_auto_hide_empty_toolbar_and_shortcuts() {
         "readable fullscreen picture uses dark canvas"
     );
 }
+
+fn double_click(frame: &mut AppDriver<Frame>, x: f32, y: f32) {
+    frame.click_at(x, y);
+    frame.click_at(x, y);
+}
+
+fn set_fullscreen(frame: &mut AppDriver<Frame>, fullscreen: bool) {
+    let mut state = meridian_toolkit::WindowState::default();
+    state.fullscreen = fullscreen;
+    frame.set_window_state(state);
+    frame.send(Message::WindowChanged(
+        meridian_toolkit::WindowGeometry::new(800.0, 600.0).state(state),
+    ));
+}
+
+#[test]
+fn mouse_double_click_toggles_fullscreen_at_fit_and_zoomed_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "large.png", (2400, 1800)));
+    let whole = zoom_scale(&frame);
+    assert!(whole < 0.5, "fitted to the window: {whole}");
+
+    double_click(&mut frame, 400.0, 300.0);
+    assert_eq!(frame.fullscreen_asked(), Some(true));
+    assert!((zoom_scale(&frame) - whole).abs() < 1e-4);
+
+    set_fullscreen(&mut frame, true);
+    frame.click_at(400.0, 300.0);
+    assert!(
+        !frame.with(|app| app.resting),
+        "first click of a pointer double-click in fullscreen must not hide chrome"
+    );
+    frame.click_at(400.0, 300.0);
+    assert_eq!(frame.fullscreen_asked(), Some(false));
+    assert!(
+        !frame.with(|app| app.resting),
+        "exiting fullscreen by pointer double-click must not leave chrome hidden"
+    );
+    assert!((zoom_scale(&frame) - whole).abs() < 1e-4);
+
+    set_fullscreen(&mut frame, false);
+    frame.send(Message::Actual);
+    let zoomed = zoom_scale(&frame);
+    assert!((zoomed - 1.0).abs() < 1e-4, "expected 1:1 zoom: {zoomed}");
+
+    double_click(&mut frame, 400.0, 300.0);
+    assert_eq!(frame.fullscreen_asked(), Some(true));
+    assert!((zoom_scale(&frame) - zoomed).abs() < 1e-4);
+
+    set_fullscreen(&mut frame, true);
+    double_click(&mut frame, 400.0, 300.0);
+    assert_eq!(frame.fullscreen_asked(), Some(false));
+    assert!(
+        !frame.with(|app| app.resting),
+        "exiting fullscreen while zoomed in must not leave chrome hidden"
+    );
+    assert!((zoom_scale(&frame) - zoomed).abs() < 1e-4);
+}
+
+#[test]
+fn mouse_double_click_on_empty_state_only_exits_fullscreen() {
+    let mut frame = AppDriver::new(|sender| Frame::new(sender, None));
+    double_click(&mut frame, 100.0, 200.0);
+    assert_eq!(frame.fullscreen_asked(), None);
+
+    set_fullscreen(&mut frame, true);
+    double_click(&mut frame, 100.0, 200.0);
+    assert_eq!(frame.fullscreen_asked(), Some(false));
+    assert!(!frame.with(|app| app.resting));
+}
+
+struct ToggleProbe {
+    inner: Frame,
+    toggle_handlers: std::rc::Rc<std::cell::Cell<usize>>,
+}
+
+impl meridian_toolkit::App for ToggleProbe {
+    type Message = Message;
+
+    fn update(&mut self, message: Message) {
+        self.inner.update(message);
+    }
+
+    fn update_changed(&mut self, message: Message) -> bool {
+        self.inner.update_changed(message)
+    }
+
+    fn body(&self, cx: &meridian_toolkit::Context) -> meridian_toolkit::Body<Message> {
+        use meridian_toolkit::Widget;
+
+        self.toggle_handlers.set(0);
+        let count = std::rc::Rc::clone(&self.toggle_handlers);
+        drop(self.inner.picture_room(cx, false).map(move |message| {
+            if matches!(message, Message::Toggle) {
+                count.set(count.get() + 1);
+            }
+            message
+        }));
+        self.inner.body(cx)
+    }
+}
+
+#[test]
+fn touch_double_tap_toggles_zoom_without_toggling_fullscreen() {
+    use std::{cell::Cell, rc::Rc};
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = png(folder.path(), "large.png", (2400, 1800));
+    let toggle_handlers = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&toggle_handlers);
+    let mut frame = AppDriver::new(move |sender| ToggleProbe {
+        inner: Frame::new(sender, None),
+        toggle_handlers: seen,
+    });
+    frame.send(Message::Open(path));
+    frame.run_until("picture read", |driver| {
+        driver.with(|app| {
+            app.inner.listing.is_none()
+                && app
+                    .inner
+                    .current()
+                    .is_some_and(|p| app.inner.pictures.contains_key(p))
+        })
+    });
+
+    assert_eq!(
+        toggle_handlers.get(),
+        1,
+        "picture_room should keep on_double_tap bound to Message::Toggle"
+    );
+
+    let whole = frame.with(|app| app.inner.zoom.scale);
+    assert!(whole < 0.5, "fitted to the window: {whole}");
+    frame.send(Message::Toggle);
+    assert!((frame.with(|app| app.inner.zoom.scale) - 1.0).abs() < 1e-4);
+    assert_eq!(frame.fullscreen_asked(), None);
+
+    frame.send(Message::Toggle);
+    assert!((frame.with(|app| app.inner.zoom.scale) - whole).abs() < 1e-4);
+    assert_eq!(frame.fullscreen_asked(), None);
+}
+
+#[test]
+fn mouse_double_click_on_toolbar_or_details_sidebar_does_not_toggle_fullscreen() {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["1.png", "2.png", "3.png"] {
+        png(folder.path(), name, (400, 300));
+    }
+    let mut frame = opened(&folder.path().join("1.png"));
+    assert!(frame.shows("1.png"));
+
+    let toolbar_y = 27.0;
+    let next_x = (400..780)
+        .step_by(8)
+        .map(|x| x as f32)
+        .find(|&x| {
+            frame.click_at(x, toolbar_y);
+            if frame.shows("2.png") {
+                true
+            } else {
+                assert_eq!(frame.fullscreen_asked(), None);
+                false
+            }
+        })
+        .expect("toolbar Next Picture button located by pointer");
+    frame.send(Message::First);
+    assert!(frame.shows("1.png"));
+
+    double_click(&mut frame, next_x, toolbar_y);
+    assert!(
+        frame.shows("3.png"),
+        "double-clicking Next Picture must step two pictures"
+    );
+    assert_eq!(frame.fullscreen_asked(), None);
+
+    frame.send(Message::Details);
+    let room = frame
+        .with(|app| app.place)
+        .expect("picture room placed with details sidebar open");
+    let sidebar_x = room.x + room.width + 40.0;
+    assert!(
+        sidebar_x < 790.0,
+        "details sidebar should sit beside the picture room (room={room:?})"
+    );
+    double_click(&mut frame, sidebar_x, 300.0);
+    assert_eq!(frame.fullscreen_asked(), None);
+}

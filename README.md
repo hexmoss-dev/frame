@@ -8,7 +8,7 @@ The picture viewer of the Meridian desktop, written in Rust on `meridian-toolkit
 
 - Shows one picture at a time and steps through the others in its folder in natural name order, reading adjacent pictures ahead.
 - Decodes PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL, and SVG (including animated GIF, WebP, and PNG), plus HEIC and AVIF with transparency when `libde265` and `libdav1d` are installed, inside the sandboxed `meridian-picture-loader` helper.
-- Decodes at the displayed size and reloads at full resolution on zoom, with scroll-wheel, pinch, drag-to-pan, swipe-to-step, double-click fit/actual toggle, and auto-hiding fullscreen chrome.
+- Decodes at the displayed size and reloads at full resolution on zoom, with scroll-wheel, pinch, drag-to-pan, swipe-to-step, double-tap fit/actual toggle, and double-click fullscreen with auto-hiding chrome.
 - Opens pictures and folders from the command line, file chooser, or drag-and-drop.
 - Shows dimensions, file size, dates, folder, and EXIF camera metadata on demand in the details sidebar (`F8`).
 - Losslessly rotates and flips JPEG, PNG, and TIFF via EXIF orientation and HEIC/AVIF via container transform properties, alongside Move to Trash with Undo, Copy, Open With, and Set as Wallpaper.
