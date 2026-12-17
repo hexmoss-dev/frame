@@ -2,6 +2,8 @@
 
 The picture viewer of the Meridian desktop, written in Rust on `meridian-toolkit`.
 
+![Frame showing a mountain lake photograph with translucent floating controls](data/screenshots/picture-view.png)
+
 ## What it does
 
 - Shows one picture at a time and steps through the others in its folder in natural name order, reading adjacent pictures ahead.
