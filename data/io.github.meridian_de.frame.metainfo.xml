@@ -50,6 +50,23 @@
     <control>keyboard</control>
     <control>touch</control>
   </supports>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/meridian-de/frame/v0.1.0/data/screenshots/picture-view.png</image>
+      <caption>View pictures edge-to-edge with floating toolbar controls</caption>
+      <caption xml:lang="uk">Перегляд зображень на все вікно з плаваючою панеллю керування</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/meridian-de/frame/v0.1.0/data/screenshots/details-panel.png</image>
+      <caption>Inspect dimensions, file details, and EXIF camera metadata in the sidebar</caption>
+      <caption xml:lang="uk">Перегляд розмірів, подробиць файлу та EXIF-даних камери на бічній панелі</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/meridian-de/frame/v0.1.0/data/screenshots/zoomed-view.png</image>
+      <caption>Zoom in to actual size while stepping through a folder</caption>
+      <caption xml:lang="uk">Наближення до реального розміру під час перегляду теки</caption>
+    </screenshot>
+  </screenshots>
   <releases>
     <release version="0.1.0" date="2026-12-17">
       <description>
