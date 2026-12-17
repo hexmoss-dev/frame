@@ -108,6 +108,6 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
-* Sun Dec 13 2026 sachesi <xsachesi@pm.me> - 0.1.0-1
+* Thu Dec 17 2026 sachesi <xsachesi@pm.me> - 0.1.0-1
 - Initial standalone Fedora package for Frame under io.github.meridian_de.frame
 - Build with cargo-rpm-macros against Meridian crates and Fluent catalogs
