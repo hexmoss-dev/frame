@@ -127,7 +127,7 @@ impl Shown {
         zoom.scale > self.fit() * 1.001
     }
 
-    /// What a double press zooms to from `zoom` about `at`: back to whole
+    /// What a double tap zooms to from `zoom` about `at`: back to whole
     /// from zoomed in or out, else to its actual size, or twice as large as
     /// whole where that is no larger.
     pub fn toggled(&self, zoom: Zoom, at: (f32, f32)) -> Zoom {

@@ -15,8 +15,8 @@
       <li xml:lang="uk">Підтримує PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL і SVG, а також HEIC та AVIF за наявності libde265 і libdav1d, зокрема анімовані GIF, WebP і PNG</li>
       <li>Decodes at the displayed size and loads full resolution on zoom while reading adjacent pictures ahead</li>
       <li xml:lang="uk">Декодує зображення в розмірі вікна й підвантажує повну роздільність під час наближення, заздалегідь готуючи сусідні файли</li>
-      <li>Zooms and pans with the scroll wheel, touchpad pinch, touch gestures, keyboard shortcuts, and double-click toggle between fit and actual size</li>
-      <li xml:lang="uk">Масштабування й переміщення коліщатком, жестами на сенсорній панелі чи екрані, клавіатурою та подвійним клацанням між повним виглядом і реальним розміром</li>
+      <li>Zooms and pans with the scroll wheel, touchpad pinch, touch double-tap between fit and actual size, and keyboard shortcuts, plus double-click fullscreen toggle</li>
+      <li xml:lang="uk">Масштабування й переміщення коліщатком, щипком на сенсорній панелі, подвійним дотиком між повним виглядом і реальним розміром і клавіатурою, а також перемикання повного екрана подвійним клацанням</li>
       <li>Lossless rotate and flip written directly to EXIF orientation for JPEG, PNG, and TIFF, and to container transform properties for HEIC and AVIF</li>
       <li xml:lang="uk">Поворот і віддзеркалення без втрат через орієнтацію EXIF для JPEG, PNG і TIFF та властивості контейнера для HEIC і AVIF</li>
       <li>Details sidebar showing dimensions, file size, dates, folder, and camera EXIF metadata, plus trash with undo, copy, open with, and set as wallpaper</li>

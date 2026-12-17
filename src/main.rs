@@ -1406,8 +1406,9 @@ impl App for Frame {
 
 impl Frame {
     fn picture_room(&self, cx: &Context, resting: bool) -> View<Message> {
+        let fullscreen = cx.fullscreen();
         let halo = (self.drop_state == DropState::Hovering).then(|| drop_halo(cx));
-        overlay![self.content(), ..halo]
+        let room = overlay![self.content(), ..halo]
             .expand()
             .clip()
             .on_placed(Message::Placed)
@@ -1415,9 +1416,8 @@ impl Frame {
             .on_scroll(Message::Scrolled)
             .on_pinch(Message::Pinched)
             .on_drag(Message::Dragged)
-            .on_double_click(Message::Toggle)
             .on_double_tap(Message::Toggle)
-            .on_tap(Message::Tapped)
+            .on_touch_press(Message::Tapped)
             .on_drop(dropped)
             .role(Role::Group)
             .accessible_name(tr!("picture-accessible-name"))
@@ -1425,8 +1425,13 @@ impl Frame {
                 Cursor::Hidden
             } else {
                 Cursor::Default
-            })
-            .into()
+            });
+        let room = if self.current().is_some() || fullscreen {
+            room.on_double_click(Message::Fullscreen(!fullscreen))
+        } else {
+            room
+        };
+        room.into()
     }
 
     fn uses_dark_canvas(&self, fullscreen: bool) -> bool {
