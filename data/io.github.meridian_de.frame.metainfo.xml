@@ -68,6 +68,12 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.1.2" date="2026-12-18">
+      <description>
+        <p>Timestamps in the image details panel follow the session 12-hour or 24-hour clock format, display scale reads directly from window geometry, and Frame builds against meridian-toolkit 0.6.1.</p>
+        <p xml:lang="uk">Мітки часу на панелі відомостей про зображення враховують 12- або 24-годинний формат годинника сеансу, зміни масштабу екрана зчитуються безпосередньо з геометрії вікна, а Frame збирається з meridian-toolkit 0.6.1.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-12-17">
       <description>
         <p>Pointer double-clicking on a picture toggles fullscreen at both fit and zoomed scales while touch double-taps keep the fit and actual-size zoom toggle, and Frame builds against Meridian 0.6.0.</p>

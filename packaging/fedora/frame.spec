@@ -4,7 +4,7 @@
 
 Name:           frame
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.1.1
+Version:        0.1.2
 Release:        1%{?dist}
 Summary:        Look at pictures
 
@@ -108,6 +108,10 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Fri Dec 18 2026 sachesi <xsachesi@pm.me> - 0.1.2-1
+- Follow session clock format in the details panel and read display scale from window geometry
+- Build against meridian-toolkit 0.6.1
+
 * Thu Dec 17 2026 sachesi <xsachesi@pm.me> - 0.1.1-1
 - Toggle fullscreen on pointer double-click while keeping touch double-tap zoom
 - Build against Meridian 0.6.0
