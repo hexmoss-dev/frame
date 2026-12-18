@@ -1437,6 +1437,7 @@ impl Frame {
     fn page(&self, cx: &Context, resting: bool) -> Page<Message> {
         let fullscreen = cx.fullscreen();
         let mut page = Page::new(self.picture_room(cx, resting))
+            .key("picture")
             .under_toolbar()
             .toolbar_hidden(resting);
         if self.uses_dark_canvas(fullscreen) {
