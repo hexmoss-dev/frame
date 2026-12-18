@@ -135,9 +135,14 @@ fn trimmed(value: f64) -> String {
     text.strip_suffix(".0").map_or(text.clone(), str::to_owned)
 }
 
-/// A date and time as the session's locale writes them.
-pub fn written(at: civil::DateTime) -> String {
-    meridian_time::date_time(at, Written::DayMonthYear, Clock::TwentyFourHour)
+/// A date and time as the session's locale and clock preference write them.
+pub fn written(at: civil::DateTime, clock_24h: bool) -> String {
+    let clock = if clock_24h {
+        Clock::TwentyFourHour
+    } else {
+        Clock::TwelveHour
+    };
+    meridian_time::date_time(at, Written::DayMonthYear, clock)
 }
 
 /// `bytes` as a size a person reads: kB, MB and GB by powers of 1000.
@@ -183,7 +188,9 @@ pub fn folder_display(path: &Path) -> String {
 mod tests {
     use std::path::Path;
 
-    use super::{abbreviate_home, camera, exif_time, size};
+    use meridian_time::{Clock, Written};
+
+    use super::{abbreviate_home, camera, exif_time, size, written};
 
     #[test]
     fn a_camera_named_by_its_model_alone_is_not_named_twice() {
@@ -208,6 +215,17 @@ mod tests {
         let taken = exif_time("2024:05:01 13:45:10").unwrap();
         assert_eq!(taken.to_string(), "2024-05-01T13:45:10");
         assert_eq!(exif_time("    :  :     :  :  "), None);
+        let written_24h = written(taken, true);
+        let written_12h = written(taken, false);
+        assert_eq!(
+            written_24h,
+            meridian_time::date_time(taken, Written::DayMonthYear, Clock::TwentyFourHour)
+        );
+        assert_eq!(
+            written_12h,
+            meridian_time::date_time(taken, Written::DayMonthYear, Clock::TwelveHour)
+        );
+        assert_ne!(written_24h, written_12h);
         assert_eq!(size(1), "1 byte");
         assert_eq!(size(999), "999 bytes");
         assert_eq!(size(2_450_000), "2.5 MB");

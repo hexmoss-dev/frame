@@ -248,6 +248,15 @@ fn the_details_tell_the_picture_s_size_and_the_camera_it_was_taken_with() {
     ] {
         assert!(frame.shows(shown), "{shown}: {:?}", frame.texts());
     }
+    let taken = meridian_time::civil::DateTime::new(2024, 5, 1, 13, 45, 10, 0).unwrap();
+    let taken_24h = crate::details::written(taken, true);
+    let taken_12h = crate::details::written(taken, false);
+    assert!(frame.shows(&taken_24h), "{taken_24h}: {:?}", frame.texts());
+    frame.set_clock_24h(false);
+    assert!(frame.shows(&taken_12h), "{taken_12h}: {:?}", frame.texts());
+    assert!(!frame.shows(&taken_24h));
+    frame.set_clock_24h(true);
+    assert!(frame.shows(&taken_24h), "{taken_24h}: {:?}", frame.texts());
     frame.send(Message::Details);
     assert!(!frame.shows("Camera"));
 }
