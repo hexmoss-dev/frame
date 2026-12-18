@@ -176,8 +176,6 @@ pub enum Message {
     /// Accepted file drag hovering over the picture room, or leaving it.
     DropHover(Option<(f32, f32)>),
     WindowChanged(WindowGeometry),
-    /// The display scale changed, so the picture may need a sharper read.
-    ScaleChanged(f32),
     Scrolled(ScrollDelta),
     Pinched(Pinch),
     Dragged(Drag),
@@ -277,8 +275,9 @@ struct Frame {
     swipe: f32,
     place: Option<Placed>,
     pointer: Option<(f32, f32)>,
-    /// The window's scale and whether it is fullscreen, as last described.
-    screen: Cell<f32>,
+    /// The display scale factor reported by `WindowChanged`.
+    screen: f32,
+    /// Whether the window is fullscreen, as last described.
     fullscreen: Cell<bool>,
     /// Last fullscreen state observed via `WindowChanged`, used to detect
     /// compositor fullscreen transitions even after `body` updates `fullscreen`.
@@ -344,7 +343,7 @@ impl Frame {
             swipe: 0.0,
             place: None,
             pointer: None,
-            screen: Cell::new(1.0),
+            screen: 1.0,
             fullscreen: Cell::new(false),
             window_mode: WindowMode::Windowed,
             played: 0,
@@ -402,7 +401,7 @@ impl Frame {
         Some(Shown {
             own: (own.0 as f32, own.1 as f32),
             room: self.room(),
-            screen: self.screen.get(),
+            screen: self.screen,
         })
     }
 
@@ -675,7 +674,7 @@ impl Frame {
     /// was read before.
     fn read_anyway(&mut self, path: PathBuf) {
         let (width, height) = self.room();
-        let screen = self.screen.get();
+        let screen = self.screen;
         let cover = (
             ((width * screen).ceil() as u32).max(1),
             ((height * screen).ceil() as u32).max(1),
@@ -840,7 +839,7 @@ impl Frame {
         let read = path.clone();
         let generation = self.next_generation();
         let (width, height) = self.room();
-        let screen = self.screen.get();
+        let screen = self.screen;
         let cover = (
             ((width * screen).ceil() as u32).max(1),
             ((height * screen).ceil() as u32).max(1),
@@ -1135,6 +1134,13 @@ impl Frame {
                         self.tick();
                     }
                 }
+                if geometry.scale.is_finite()
+                    && geometry.scale > 0.0
+                    && (geometry.scale - self.screen).abs() > f32::EPSILON
+                {
+                    self.screen = geometry.scale;
+                    self.read_larger();
+                }
                 let next_mode = if geometry.state.fullscreen {
                     WindowMode::Fullscreen
                 } else {
@@ -1152,14 +1158,6 @@ impl Frame {
                     }
                 }
                 return fullscreen_changed;
-            }
-            Message::ScaleChanged(scale) => {
-                if !scale.is_finite() || scale <= 0.0 {
-                    return false;
-                }
-                self.screen.set(scale);
-                self.read_larger();
-                return false;
             }
             Message::Scrolled(scroll) => {
                 let before = (self.zoom, self.following);
@@ -1352,11 +1350,6 @@ impl App for Frame {
     }
 
     fn body(&self, cx: &Context) -> Body<Message> {
-        let scale = cx.scale();
-        let prev_scale = self.screen.replace(scale);
-        if (scale - prev_scale).abs() > f32::EPSILON {
-            self.sender.send(Message::ScaleChanged(scale));
-        }
         self.fullscreen.set(cx.fullscreen());
         let fullscreen = cx.fullscreen();
         let resting = self.resting && fullscreen;

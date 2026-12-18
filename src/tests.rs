@@ -751,18 +751,41 @@ fn zero_placed_and_non_finite_gestures_keep_zoom_finite() {
 
 #[test]
 fn scale_change_triggers_sharper_decode_without_logical_resize() {
+    use meridian_toolkit::WindowGeometry;
+
     let folder = tempfile::tempdir().unwrap();
-    let mut frame = opened(&png(folder.path(), "large.png", (2400, 1800)));
+    let path = png(folder.path(), "large.png", (2400, 1800));
+    let mut frame = opened(&path);
     assert!(
         frame.with(|app| app.larger.is_none()),
         "1x read covers 1x room without a larger decode"
     );
 
-    frame.send(Message::ScaleChanged(2.0));
+    for invalid in [0.0, -2.0, f32::NAN, f32::INFINITY] {
+        frame.send(Message::WindowChanged(
+            WindowGeometry::new(960.0, 680.0).scale(invalid),
+        ));
+    }
+    assert!(
+        frame.with(|app| (app.screen - 1.0).abs() <= f32::EPSILON && app.larger.is_none()),
+        "non-finite or non-positive scales must be ignored"
+    );
+
+    frame.send(Message::WindowChanged(
+        WindowGeometry::new(960.0, 680.0).scale(2.0),
+    ));
     let larger_side = frame.with(|app| app.larger.as_ref().map(|larger| larger.side));
     assert!(
         larger_side.is_some_and(|side| side >= 1600),
         "moving to a 2x display should request a sharper decode: {larger_side:?}"
+    );
+
+    let mut driven = opened(&path);
+    driven.set_scale(2.0);
+    let driven_side = driven.with(|app| app.larger.as_ref().map(|larger| larger.side));
+    assert!(
+        driven_side.is_some_and(|side| side >= 1600),
+        "toolkit scale updates should trigger a sharper decode via WindowChanged: {driven_side:?}"
     );
 }
 
