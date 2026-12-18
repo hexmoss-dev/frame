@@ -1392,7 +1392,7 @@ impl App for Frame {
             .shortcut("F11", Message::Fullscreen(!fullscreen));
         let body = match self.current() {
             Some(path) => body
-                .info(self.details_panel(path))
+                .info(self.details_panel(path, cx.clock_24h()))
                 .info_open(self.details_open, Message::Details),
             None => body,
         };
@@ -1637,7 +1637,7 @@ impl Frame {
 impl Frame {
     /// What is known of the picture at `path`: what it shows, of its file,
     /// and of the camera it was taken with.
-    fn details_panel(&self, path: &Path) -> View<Message> {
+    fn details_panel(&self, path: &Path, clock_24h: bool) -> View<Message> {
         let mut file = Vec::new();
         if let Some(Picture::Read { own, .. }) = self.pictures.get(path) {
             file.push(detail(
@@ -1651,10 +1651,12 @@ impl Frame {
                 (details.bytes).map(|bytes| detail(tr!("detail-size"), details::size(bytes))),
             );
             file.extend(
-                (details.modified).map(|at| detail(tr!("detail-modified"), details::written(at))),
+                (details.modified)
+                    .map(|at| detail(tr!("detail-modified"), details::written(at, clock_24h))),
             );
             camera.extend(
-                (details.taken).map(|at| detail(tr!("detail-taken"), details::written(at))),
+                (details.taken)
+                    .map(|at| detail(tr!("detail-taken"), details::written(at, clock_24h))),
             );
             camera.extend(
                 (details.camera.clone()).map(|camera| detail(tr!("detail-camera"), camera)),
