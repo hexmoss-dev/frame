@@ -1,4 +1,4 @@
-//! Verifies catalog integrity across English and Ukrainian Fluent files,
+//! Verifies catalog integrity across English, Russian, and Ukrainian Fluent files,
 //! source `tr!` call parity, and live plural resolution via `meridian-i18n`.
 
 use std::{
@@ -72,6 +72,10 @@ fn translations_have_exact_key_and_variable_parity() {
     }
 
     assert!(
+        checked.contains("ru"),
+        "expected Russian catalog in locale/ru/"
+    );
+    assert!(
         checked.contains("uk"),
         "expected Ukrainian catalog in locale/uk/"
     );
@@ -86,7 +90,7 @@ fn plural_resolution_via_meridian_i18n() {
     }
 
     let exe = env::current_exe().expect("test executable path");
-    for (lang, posix) in [("en-US", "C"), ("uk", "uk_UA.UTF-8")] {
+    for (lang, posix) in [("en-US", "C"), ("ru", "ru_RU.UTF-8"), ("uk", "uk_UA.UTF-8")] {
         let output = Command::new(&exe)
             .args([
                 "--exact",
@@ -149,6 +153,24 @@ fn assert_plurals_for(lang: &str) {
             assert_eq!(
                 tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 30_u32),
                 "40 × 30 pixels"
+            );
+        }
+        "ru" => {
+            assert_eq!(tr!(@ catalog, "size-bytes", count = 1_u64), "1 байт");
+            assert_eq!(tr!(@ catalog, "size-bytes", count = 2_u64), "2 байта");
+            assert_eq!(tr!(@ catalog, "size-bytes", count = 5_u64), "5 байт");
+            assert_eq!(tr!(@ catalog, "size-bytes", count = 22_u64), "22 байта");
+            assert_eq!(
+                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 1_u32),
+                "40 × 1 пиксель"
+            );
+            assert_eq!(
+                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 2_u32),
+                "40 × 2 пикселя"
+            );
+            assert_eq!(
+                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 30_u32),
+                "40 × 30 пикселей"
             );
         }
         "uk" => {
