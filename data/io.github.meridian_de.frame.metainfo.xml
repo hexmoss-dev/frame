@@ -80,6 +80,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.0" date="2026-12-22">
+      <description>
+        <p>Frame adds a Russian translation catalog, adopts the sculpted satin application icon, and builds against meridian-toolkit 0.7.0.</p>
+        <p xml:lang="uk">Frame додає російський переклад, використовує піктограму програми у скульптурному сатиновому стилі та збирається з meridian-toolkit 0.7.0.</p>
+        <p xml:lang="ru">Frame добавляет русский перевод, использует значок приложения в рельефном сатиновом стиле и собирается с meridian-toolkit 0.7.0.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-18">
       <description>
         <p>Timestamps in the image details panel follow the session 12-hour or 24-hour clock format, display scale reads directly from window geometry, and Frame builds against meridian-toolkit 0.6.1.</p>

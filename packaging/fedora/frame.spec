@@ -4,7 +4,7 @@
 
 Name:           frame
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.1.2
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Look at pictures
 
@@ -108,6 +108,10 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Tue Dec 22 2026 sachesi <xsachesi@pm.me> - 0.2.0-1
+- Add Russian translation catalog and sculpted satin application icon
+- Release 0.2.0 against meridian-toolkit 0.7.0 crates
+
 * Fri Dec 18 2026 sachesi <xsachesi@pm.me> - 0.1.2-1
 - Follow session clock format in the details panel and read display scale from window geometry
 - Build against meridian-toolkit 0.6.1
