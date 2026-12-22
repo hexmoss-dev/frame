@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.meridian_de.frame</id>
+  <id>org.hexmoss.Frame</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Frame</name>
@@ -31,14 +31,15 @@
       <li xml:lang="uk">Бічна панель подробиць із розмірами, обсягом, датами, текою та EXIF-даними камери, а також переміщення в смітник зі скасуванням, копіювання, відкриття в іншій програмі та встановлення як шпалер</li>
     </ul>
   </description>
-  <launchable type="desktop-id">io.github.meridian_de.frame.desktop</launchable>
+  <launchable type="desktop-id">org.hexmoss.Frame.desktop</launchable>
   <replaces>
     <id>org.meridian.Frame</id>
+    <id>io.github.meridian_de.frame</id>
   </replaces>
-  <url type="homepage">https://github.com/meridian-de/frame</url>
-  <url type="bugtracker">https://github.com/meridian-de/frame/issues</url>
-  <url type="vcs-browser">https://github.com/meridian-de/frame</url>
-  <developer id="io.github.meridian_de">
+  <url type="homepage">https://github.com/hexmoss-dev/frame</url>
+  <url type="bugtracker">https://github.com/hexmoss-dev/frame/issues</url>
+  <url type="vcs-browser">https://github.com/hexmoss-dev/frame</url>
+  <developer id="org.hexmoss">
     <name>sachesi</name>
     <name xml:lang="ru">sachesi</name>
     <name xml:lang="uk">sachesi</name>
@@ -61,19 +62,19 @@
   </supports>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/meridian-de/frame/v0.2.0/data/screenshots/picture-view.png</image>
+      <image>https://raw.githubusercontent.com/hexmoss-dev/frame/v0.2.0/data/screenshots/picture-view.png</image>
       <caption>View pictures edge-to-edge with floating toolbar controls</caption>
       <caption xml:lang="uk">Перегляд зображень на все вікно з плаваючою панеллю керування</caption>
       <caption xml:lang="ru">Просмотр изображений во всё окно с плавающей панелью управления</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/frame/v0.2.0/data/screenshots/details-panel.png</image>
+      <image>https://raw.githubusercontent.com/hexmoss-dev/frame/v0.2.0/data/screenshots/details-panel.png</image>
       <caption>Inspect dimensions, file details, and EXIF camera metadata in the sidebar</caption>
       <caption xml:lang="uk">Перегляд розмірів, подробиць файлу та EXIF-даних камери на бічній панелі</caption>
       <caption xml:lang="ru">Просмотр размеров, сведений о файле и EXIF-данных камеры на боковой панели</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/meridian-de/frame/v0.2.0/data/screenshots/zoomed-view.png</image>
+      <image>https://raw.githubusercontent.com/hexmoss-dev/frame/v0.2.0/data/screenshots/zoomed-view.png</image>
       <caption>Zoom in to actual size while stepping through a folder</caption>
       <caption xml:lang="uk">Наближення до реального розміру під час перегляду теки</caption>
       <caption xml:lang="ru">Увеличение до реального размера при просмотре папки</caption>

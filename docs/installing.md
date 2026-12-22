@@ -7,7 +7,7 @@ Fedora 44, 45, and Rawhide, from the Copr project [sachesi/meridian](https://cop
     sudo dnf copr enable sachesi/meridian
     sudo dnf install frame
 
-Vendored source archives and checksums are attached to each [release](https://github.com/meridian-de/frame/releases).
+Vendored source archives and checksums are attached to each [release](https://github.com/hexmoss-dev/frame/releases).
 
 ## What you need
 

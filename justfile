@@ -13,7 +13,7 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-app_id := "io.github.meridian_de.frame"
+app_id := "org.hexmoss.Frame"
 crate := "frame"
 prefix := env("PREFIX", "/usr/local")
 destdir := env("DESTDIR", "")
@@ -21,7 +21,7 @@ bindir := destdir + prefix + "/bin"
 datadir := destdir + prefix + "/share"
 release := "target/release"
 # The kinds of picture Frame opens, as its desktop file lists them.
-mime_types := `sed -n 's/^MimeType=//p' data/io.github.meridian_de.frame.desktop | tr ';' ' '`
+mime_types := `sed -n 's/^MimeType=//p' data/org.hexmoss.Frame.desktop | tr ';' ' '`
 # English is built in; each other language is read from the data folders.
 translations := `(ls locale/*/frame.ftl | grep -v /en-US/ || true) | paste -sd' ' -`
 
