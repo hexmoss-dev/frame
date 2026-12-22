@@ -23,7 +23,7 @@ On Fedora, from [Copr](https://copr.fedorainfracloud.org/coprs/sachesi/meridian/
     sudo dnf copr enable sachesi/meridian
     sudo dnf install frame
 
-Vendored source archives and checksums are attached to each [release](https://github.com/meridian-de/frame/releases).
+Vendored source archives and checksums are attached to each [release](https://github.com/hexmoss-dev/frame/releases).
 
 ## Building
 

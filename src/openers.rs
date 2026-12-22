@@ -68,7 +68,7 @@ mod tests {
         for (id, name) in [
             ("org.example.Editor", "Editor"),
             ("org.example.Paint", "Paint"),
-            ("io.github.meridian_de.frame", "Frame"),
+            ("org.hexmoss.Frame", "Frame"),
         ] {
             std::fs::write(
                 applications.join(format!("{id}.desktop")),
@@ -91,7 +91,7 @@ mod tests {
         };
         let names = |path: &str| -> Vec<String> {
             (catalog
-                .openers(Path::new(path), "io.github.meridian_de.frame")
+                .openers(Path::new(path), "org.hexmoss.Frame")
                 .into_iter())
             .map(|opener| opener.name)
             .collect()

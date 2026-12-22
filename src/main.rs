@@ -29,7 +29,7 @@ use crate::{
     zoom::{Shown, Zoom},
 };
 
-const ID: &str = "io.github.meridian_de.frame";
+const ID: &str = "org.hexmoss.Frame";
 /// How far a whole picture is dragged aside to go on to the one beside it.
 const TURN: f32 = 80.0;
 /// How much a notch of the wheel zooms, and a touchpad's pixel with Ctrl
@@ -77,8 +77,8 @@ fn main() -> ExitCode {
         .name("Frame")
         .version(env!("CARGO_PKG_VERSION"))
         .developer("sachesi")
-        .website("https://github.com/meridian-de/frame")
-        .issues("https://github.com/meridian-de/frame/issues")
+        .website("https://github.com/hexmoss-dev/frame")
+        .issues("https://github.com/hexmoss-dev/frame/issues")
         .license("GPL-3.0-or-later")
         .copyright("© sachesi")
         .comments(tr!("about-summary"))
