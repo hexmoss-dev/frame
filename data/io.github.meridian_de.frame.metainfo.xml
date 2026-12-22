@@ -4,22 +4,30 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>Frame</name>
+  <name xml:lang="ru">Frame</name>
   <name xml:lang="uk">Frame</name>
   <summary>Look at pictures</summary>
+  <summary xml:lang="ru">Просмотр изображений</summary>
   <summary xml:lang="uk">Переглядайте зображення</summary>
   <description>
     <p>Frame is the picture viewer of the Meridian desktop. It shows one picture at a time and steps through the others in its folder in natural name order, decoding every file inside the sandboxed meridian-picture-loader helper.</p>
+    <p xml:lang="ru">Frame — просмотрщик изображений рабочего стола Meridian. Он показывает по одному изображению и переключается между остальными в папке в естественном порядке имён, декодируя каждый файл в изолированном процессе meridian-picture-loader.</p>
     <p xml:lang="uk">Frame — переглядач зображень робочого столу Meridian. Він показує по одному зображенню та перемикається між іншими в теці в природному порядку назв, декодуючи кожен файл в ізольованому процесі meridian-picture-loader.</p>
     <ul>
       <li>Reads PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL, and SVG, plus HEIC and AVIF when libde265 and libdav1d are installed, including animated GIF, WebP, and PNG</li>
+      <li xml:lang="ru">Поддерживает PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL и SVG, а также HEIC и AVIF при наличии libde265 и libdav1d, включая анимированные GIF, WebP и PNG</li>
       <li xml:lang="uk">Підтримує PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL і SVG, а також HEIC та AVIF за наявності libde265 і libdav1d, зокрема анімовані GIF, WebP і PNG</li>
       <li>Decodes at the displayed size and loads full resolution on zoom while reading adjacent pictures ahead</li>
+      <li xml:lang="ru">Декодирует изображения в размере отображения и подгружает полное разрешение при увеличении, заранее считывая соседние файлы</li>
       <li xml:lang="uk">Декодує зображення в розмірі вікна й підвантажує повну роздільність під час наближення, заздалегідь готуючи сусідні файли</li>
       <li>Zooms and pans with the scroll wheel, touchpad pinch, touch double-tap between fit and actual size, and keyboard shortcuts, plus double-click fullscreen toggle</li>
+      <li xml:lang="ru">Масштабирование и перемещение колесом мыши, щипком на сенсорной панели, двойным касанием между вписыванием и реальным размером и с клавиатуры, а также переключение полноэкранного режима двойным щелчком</li>
       <li xml:lang="uk">Масштабування й переміщення коліщатком, щипком на сенсорній панелі, подвійним дотиком між повним виглядом і реальним розміром і клавіатурою, а також перемикання повного екрана подвійним клацанням</li>
       <li>Lossless rotate and flip written directly to EXIF orientation for JPEG, PNG, and TIFF, and to container transform properties for HEIC and AVIF</li>
+      <li xml:lang="ru">Поворот и отражение без потерь с записью напрямую в ориентацию EXIF для JPEG, PNG и TIFF и в свойства контейнера для HEIC и AVIF</li>
       <li xml:lang="uk">Поворот і віддзеркалення без втрат через орієнтацію EXIF для JPEG, PNG і TIFF та властивості контейнера для HEIC і AVIF</li>
       <li>Details sidebar showing dimensions, file size, dates, folder, and camera EXIF metadata, plus trash with undo, copy, open with, and set as wallpaper</li>
+      <li xml:lang="ru">Боковая панель сведений с размерами, объёмом файла, датами, папкой и EXIF-данными камеры, а также удаление в корзину с отменой, копирование, открытие в другой программе и установка как обоев</li>
       <li xml:lang="uk">Бічна панель подробиць із розмірами, обсягом, датами, текою та EXIF-даними камери, а також переміщення в смітник зі скасуванням, копіювання, відкриття в іншій програмі та встановлення як шпалер</li>
     </ul>
   </description>
@@ -32,6 +40,7 @@
   <url type="vcs-browser">https://github.com/meridian-de/frame</url>
   <developer id="io.github.meridian_de">
     <name>sachesi</name>
+    <name xml:lang="ru">sachesi</name>
     <name xml:lang="uk">sachesi</name>
   </developer>
   <branding>
