@@ -458,7 +458,7 @@ fn empty_state_hides_picture_controls_and_scopes_shortcuts_and_menu() {
 
     let folder = tempfile::tempdir().unwrap();
     let mut shown = opened(&png(folder.path(), "pic.png", (40, 30)));
-    assert_eq!(shown.window_title(), Some("pic.png - Frame"));
+    assert_eq!(shown.window_title(), Some("pic.png - Image Viewer"));
     shown.press("Window Menu");
     assert!(shown.shows("Move to Trash"));
     shown.press("Keyboard Shortcuts");

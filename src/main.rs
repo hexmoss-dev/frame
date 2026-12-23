@@ -84,7 +84,7 @@ fn main() -> ExitCode {
         .comments(tr!("about-summary"))
         .translators(translators);
     Program::new(ID)
-        .name("Frame")
+        .name(tr!("app-title"))
         .size(960, 680)
         .min_size(360, 300)
         .about(about)
@@ -1354,7 +1354,7 @@ impl App for Frame {
         let fullscreen = cx.fullscreen();
         let resting = self.resting && fullscreen;
         let window_title = self.current().map_or_else(
-            || "Frame".to_owned(),
+            || tr!("app-title"),
             |path| tr!("window-title", name = name(path)),
         );
         let body = Body::page(self.page(cx, resting))

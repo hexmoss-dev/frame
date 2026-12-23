@@ -3,7 +3,8 @@
 translator-credits = sachesi
 about-summary = Просматривайте изображения
 
-window-title = { $name } — Frame
+app-title = Просмотрщик изображений
+window-title = { $name } — Просмотрщик изображений
 picture-accessible-name = Изображение
 picture-position = { $current } из { $total }
 

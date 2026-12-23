@@ -3,7 +3,8 @@
 translator-credits = translator-credits
 about-summary = Look at pictures
 
-window-title = { $name } - Frame
+app-title = Image Viewer
+window-title = { $name } - Image Viewer
 picture-accessible-name = Picture
 picture-position = { $current } of { $total }
 
