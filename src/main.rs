@@ -74,9 +74,7 @@ fn main() -> ExitCode {
     };
     let about = About::default()
         .icon(ID)
-        .name("Frame")
         .version(env!("CARGO_PKG_VERSION"))
-        .developer("sachesi")
         .website("https://github.com/hexmoss-dev/frame")
         .issues("https://github.com/hexmoss-dev/frame/issues")
         .license("GPL-3.0-or-later")
