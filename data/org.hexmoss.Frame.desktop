@@ -1,7 +1,7 @@
 [Desktop Entry]
-Name=Frame
-Name[uk]=Frame
-GenericName=Picture Viewer
+Name=Image Viewer
+Name[uk]=Переглядач зображень
+GenericName=Image Viewer
 GenericName[uk]=Переглядач зображень
 Comment=Look at pictures
 Comment[uk]=Переглядайте зображення
@@ -10,7 +10,7 @@ Icon=org.hexmoss.Frame
 Terminal=false
 Type=Application
 Categories=Graphics;Viewer;
-Keywords=Picture;Photo;Image;Viewer;
-Keywords[uk]=Picture;Photo;Image;Viewer;зображення;фото;світлина;картинка;переглядач;
+Keywords=Frame;Picture;Photo;Image;Viewer;
+Keywords[uk]=Frame;Picture;Photo;Image;Viewer;зображення;фото;світлина;картинка;переглядач;
 MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/x-bmp;image/vnd.microsoft.icon;image/x-icon;image/tiff;image/jxl;image/svg+xml;image/svg+xml-compressed;image/avif;image/heic;image/heif;
 StartupNotify=true
