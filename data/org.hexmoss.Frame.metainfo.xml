@@ -81,6 +81,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.1" date="2026-12-24">
+      <description>
+        <p>The desktop entry includes Russian translations for application metadata and search keywords, and Image Viewer builds against meridian-toolkit 0.8.2.</p>
+        <p xml:lang="uk">Файл запуску містить російський переклад метаданих програми та ключових слів пошуку, а Переглядач зображень збирається з meridian-toolkit 0.8.2.</p>
+        <p xml:lang="ru">Файл запуска содержит перевод метаданных приложения и ключевых слов поиска на русский язык, а Просмотрщик изображений собирается с meridian-toolkit 0.8.2.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-24">
       <description>
         <p>Image Viewer switches to org.hexmoss.Frame, shows the localized Image Viewer name in the desktop entry, fallback window title, and About dialog, and builds against meridian-toolkit 0.8.1.</p>
