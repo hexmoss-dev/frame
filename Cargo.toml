@@ -1,6 +1,6 @@
 [package]
 name = "frame"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 rust-version = "1.92"
 license = "GPL-3.0-or-later"
@@ -16,12 +16,12 @@ path = "src/main.rs"
 blocking = "1.6"
 crc32fast = "1"
 kamadak-exif = "0.6"
-meridian-desktop = "0.8.2"
-meridian-files = "0.8.2"
-meridian-i18n = "0.8.2"
-meridian-picture = "0.8.2"
-meridian-time = "0.8.2"
-meridian-toolkit = "0.8.2"
+meridian-desktop = "0.8.3"
+meridian-files = "0.8.3"
+meridian-i18n = "0.8.3"
+meridian-picture = "0.8.3"
+meridian-time = "0.8.3"
+meridian-toolkit = "0.8.3"
 tempfile = "3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -30,7 +30,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 async-io = "2.6"
 fluent-syntax = "0.12"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png"] }
-meridian-toolkit = { version = "0.8.2", features = ["testing"] }
+meridian-toolkit = { version = "0.8.3", features = ["testing"] }
 
 [lints.rust]
 unsafe_code = "forbid"
