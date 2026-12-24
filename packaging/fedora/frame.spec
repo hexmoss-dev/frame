@@ -4,7 +4,7 @@
 
 Name:           frame
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        Look at pictures
 
@@ -108,6 +108,10 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Thu Dec 24 2026 sachesi <xsachesi@pm.me> - 0.3.0-1
+- Switch application ID to org.hexmoss.Frame and show the localized Image Viewer name
+- Build against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.8.1
+
 * Tue Dec 22 2026 sachesi <xsachesi@pm.me> - 0.2.0-1
 - Add Russian translation catalog and sculpted satin application icon
 - Release 0.2.0 against meridian-toolkit 0.7.0 crates

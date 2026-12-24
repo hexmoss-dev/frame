@@ -81,6 +81,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.3.0" date="2026-12-24">
+      <description>
+        <p>Image Viewer switches to org.hexmoss.Frame, shows the localized Image Viewer name in the desktop entry, fallback window title, and About dialog, and builds against meridian-toolkit 0.8.1.</p>
+        <p xml:lang="uk">Переглядач зображень перейшов на org.hexmoss.Frame, показує локалізовану назву «Переглядач зображень» у файлі запуску, запасному заголовку вікна й вікні «Про програму» та збирається з meridian-toolkit 0.8.1.</p>
+        <p xml:lang="ru">Просмотрщик изображений перешёл на org.hexmoss.Frame, показывает локализованное название «Просмотрщик изображений» в файле запуска, запасном заголовке окна и окне «О приложении» и собирается с meridian-toolkit 0.8.1.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-22">
       <description>
         <p>Frame adds a Russian translation catalog, adopts the sculpted satin application icon, and builds against meridian-toolkit 0.7.0.</p>
