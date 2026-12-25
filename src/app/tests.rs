@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use meridian_toolkit::testing::AppDriver;
 
-use super::{Frame, Message, Picture};
+use super::{ActionError, Frame, Message, Picture, ReadFailure, UnreadableReason};
 
 /// A PNG `width` by `height` of one color, named `name` in `folder`.
 fn png(folder: &Path, name: &str, (width, height): (u32, u32)) -> PathBuf {
@@ -590,17 +590,17 @@ fn open_targets_opens_the_first_local_path_and_ignores_uris() {
         OpenTarget::Path(PathBuf::from("/tmp/first.png")),
         OpenTarget::Path(PathBuf::from("/tmp/second.png")),
     ];
-    let messages = super::open_targets(&targets);
+    let messages = crate::open_targets(&targets);
     assert_eq!(messages.len(), 1);
     assert!(matches!(&messages[0], Message::Open(path) if path == Path::new("/tmp/first.png")));
 
     assert!(
-        super::open_targets(&[OpenTarget::Uri("https://example.com/a.png".to_owned())]).is_empty()
+        crate::open_targets(&[OpenTarget::Uri("https://example.com/a.png".to_owned())]).is_empty()
     );
-    assert!(super::open_targets(&[]).is_empty());
+    assert!(crate::open_targets(&[]).is_empty());
 
     let folder = tempfile::tempdir().unwrap();
-    let dir_messages = super::open_targets(&[OpenTarget::Path(folder.path().to_owned())]);
+    let dir_messages = crate::open_targets(&[OpenTarget::Path(folder.path().to_owned())]);
     assert_eq!(dir_messages.len(), 1);
     assert!(matches!(&dir_messages[0], Message::OpenFolder(path) if path == folder.path()));
 }
@@ -837,14 +837,20 @@ fn failed_read_whole_does_not_lock_out_retry() {
     assert!(!unit.update_changed(Message::ReadWhole(
         path.clone(),
         generation - 1,
-        Err("stale".into()),
+        Err(ReadFailure::new(
+            UnreadableReason::DamagedOrUnsupported,
+            "stale",
+        )),
     )));
     assert!(unit.larger.as_ref().is_some_and(|l| l.reading.is_some()));
 
     assert!(unit.update_changed(Message::ReadWhole(
         path,
         generation,
-        Err("decode failed".into()),
+        Err(ReadFailure::new(
+            UnreadableReason::DamagedOrUnsupported,
+            "decode failed",
+        )),
     )));
     assert!(unit.update_changed(Message::Actual));
     assert!(
@@ -919,7 +925,7 @@ fn trash_and_turn_mutations_serialize_and_distinguish_flip_errors() {
     frame.send(Message::Turned(
         path.clone(),
         Turn::Horizontally,
-        Err("read-only".into()),
+        Err(ActionError::Turn("read-only".into())),
     ));
     assert!(
         frame.shows("Cannot flip “pic.png”"),
@@ -1243,4 +1249,28 @@ fn mouse_double_click_on_toolbar_or_details_sidebar_does_not_toggle_fullscreen()
     );
     double_click(&mut frame, sidebar_x, 300.0);
     assert_eq!(frame.fullscreen_asked(), None);
+}
+
+#[test]
+fn action_and_read_errors_display_their_details_and_implement_std_error() {
+    let errors: [&dyn std::error::Error; 6] = [
+        &ActionError::Choose("portal closed".into()),
+        &ActionError::Trash("read-only filesystem".into()),
+        &ActionError::Restore("missing trashinfo".into()),
+        &ActionError::Wallpaper("service unavailable".into()),
+        &ActionError::Turn("permission denied".into()),
+        &ReadFailure::new(UnreadableReason::NotFound, "file not found"),
+    ];
+    let rendered: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        rendered,
+        [
+            "portal closed",
+            "read-only filesystem",
+            "missing trashinfo",
+            "service unavailable",
+            "permission denied",
+            "file not found",
+        ]
+    );
 }

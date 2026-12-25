@@ -11,7 +11,12 @@ Before a change goes in:
 
 ## Where things are
 
-    src/main.rs               application loop, toolbar, details sidebar, input, and file actions
+    src/main.rs               program entry point and launch target handling
+    src/app.rs                application state, message dispatch, and error types
+    src/app/actions.rs        folder listing, file dialog, trash, wallpaper, and turn actions
+    src/app/decode.rs         picture decoding, high-resolution reloads, and metadata reads
+    src/app/input.rs          pointer, gesture, zoom, placement, and window state handling
+    src/app/view.rs           toolbar, picture room, details sidebar, and window menu
     src/decoded.rs            decoded picture frames, animation timing, and resolution state
     src/details.rs            file metadata and EXIF camera/exposure extraction
     src/folder.rs             supported picture extensions and natural name ordering
@@ -20,7 +25,7 @@ Before a change goes in:
     src/orientation.rs        lossless EXIF orientation writes for JPEG, PNG, and TIFF
     src/orientation/heif.rs   container transform updates for HEIC and AVIF
     src/zoom.rs               fit, actual-size, pan, and zoom math
-    src/tests.rs              unit and UI tests
+    src/app/tests.rs          application unit and UI tests
     tests/catalog.rs          Fluent catalog key and variable parity checks
 
 Frame runs on `meridian-toolkit` and decodes pictures through `meridian-picture-loader`, a separate sandboxed helper process per file that cannot open arbitrary paths or reach the network. Pictures decode at their displayed size first and reload at full resolution when zoomed in, while adjacent pictures in the folder are decoded ahead.
