@@ -127,3 +127,55 @@ fn turn_preserves_symlink_and_updates_target() {
         .and_then(|f| f.value.get_uint(0));
     assert_eq!(orient, Some(6));
 }
+
+#[cfg(unix)]
+#[test]
+fn turn_rejects_fifo_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("stream.png");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .expect("mkfifo runs");
+    assert!(status.success(), "mkfifo must create FIFO");
+
+    let path = fifo.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let _ = tx.send(super::turn(&path, Turn::Clockwise));
+    });
+    let Ok(result) = rx.recv_timeout(std::time::Duration::from_secs(2)) else {
+        drop(std::fs::OpenOptions::new().write(true).open(&fifo));
+        let _ = handle.join();
+        panic!("turn blocked on a FIFO");
+    };
+    handle.join().unwrap();
+    let error = result.expect_err("FIFO must be rejected");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(
+        error.to_string().contains("regular file"),
+        "expected regular-file error, got: {error}"
+    );
+    assert!(
+        !std::fs::symlink_metadata(&fifo).unwrap().is_file(),
+        "FIFO must remain untouched"
+    );
+}
+
+#[test]
+fn turn_rejects_oversized_file_and_bounded_read_enforces_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let oversized = dir.path().join("huge.png");
+    let file = std::fs::File::create(&oversized).unwrap();
+    file.set_len(super::MAX_TURN_BYTES + 1).unwrap();
+
+    let error = super::turn(&oversized, Turn::Clockwise).expect_err("oversized file rejected");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(error.to_string().contains("too large"), "got: {error}");
+
+    let exact = super::read_bounded(std::io::Cursor::new(vec![1_u8; 16]), 16, 16).unwrap();
+    assert_eq!(exact.len(), 16);
+    let over = super::read_bounded(std::io::Cursor::new(vec![1_u8; 17]), 16, 0)
+        .expect_err("stream growing past limit must fail");
+    assert_eq!(over.kind(), std::io::ErrorKind::InvalidData);
+}
