@@ -13,7 +13,7 @@ name = "frame"
 path = "src/main.rs"
 
 [dependencies]
-blocking = "1.6"
+blocking = ">=1.6.2, <1.7.0"
 crc32fast = "1"
 kamadak-exif = "0.6"
 meridian-desktop = "0.8.3"
