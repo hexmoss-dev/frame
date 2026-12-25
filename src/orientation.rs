@@ -5,7 +5,7 @@
 mod heif;
 
 use std::{
-    io::{self, Write as _},
+    io::{self, Read as _, Write as _},
     path::Path,
 };
 
@@ -107,11 +107,7 @@ const MAX_TURN_BYTES: u64 = 64 * 1024 * 1024;
 /// orientation.
 pub fn turn(path: &Path, turn: Turn) -> io::Result<()> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let metadata = std::fs::metadata(&target)?;
-    if metadata.len() > MAX_TURN_BYTES {
-        return Err(invalid("a picture too large to rotate"));
-    }
-    let bytes = std::fs::read(&target)?;
+    let (metadata, bytes) = read_picture(&target, MAX_TURN_BYTES)?;
     let turned = match Kind::of(&bytes) {
         Some(Kind::Jpeg) => jpeg(&bytes, turn)?,
         Some(Kind::Png) => png(&bytes, turn)?,
@@ -136,6 +132,70 @@ pub fn turn(path: &Path, turn: Turn) -> io::Result<()> {
     written.as_file().set_permissions(metadata.permissions())?;
     written.persist(&target).map_err(|error| error.error)?;
     Ok(())
+}
+
+fn open_picture_file(path: &Path) -> io::Result<std::fs::File> {
+    #[cfg(all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "x86",
+            target_arch = "arm",
+            target_arch = "riscv64",
+            target_arch = "loongarch64",
+            target_arch = "powerpc64",
+            target_arch = "s390x",
+        )
+    ))]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // O_NONBLOCK lets fstat reject a writerless FIFO immediately.
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0o4000)
+            .open(path)
+    }
+    #[cfg(not(all(
+        target_os = "linux",
+        any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "x86",
+            target_arch = "arm",
+            target_arch = "riscv64",
+            target_arch = "loongarch64",
+            target_arch = "powerpc64",
+            target_arch = "s390x",
+        )
+    )))]
+    {
+        std::fs::File::open(path)
+    }
+}
+
+fn read_picture(path: &Path, max_bytes: u64) -> io::Result<(std::fs::Metadata, Vec<u8>)> {
+    let file = open_picture_file(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(invalid("a picture that is not a regular file"));
+    }
+    if metadata.len() > max_bytes {
+        return Err(invalid("a picture too large to rotate"));
+    }
+    let bytes = read_bounded(file, max_bytes, metadata.len() as usize)?;
+    Ok((metadata, bytes))
+}
+
+fn read_bounded(reader: impl io::Read, max_bytes: u64, capacity: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(capacity);
+    reader
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(invalid("a picture too large to rotate"));
+    }
+    Ok(bytes)
 }
 
 enum Kind {
