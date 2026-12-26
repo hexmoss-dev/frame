@@ -210,7 +210,7 @@ pub enum Message {
     EditSaveCopyChosen(Result<Option<PathBuf>, ActionError>),
     EditSavedCopy(PathBuf, u64, Result<(), ActionError>),
     EditSave,
-    EditSavedOverwrite(PathBuf, Result<Arc<Pixels>, ActionError>),
+    EditSavedOverwrite(PathBuf, u64, Result<Arc<Pixels>, ActionError>),
     EditCancel,
     EditDone,
     EditRequestClose,

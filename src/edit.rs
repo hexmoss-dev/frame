@@ -151,6 +151,11 @@ impl EditSession {
         self.saved_revision = Some(self.doc.revision());
     }
 
+    /// Whether an interactive drag or text entry is currently in progress.
+    pub fn has_pending_input(&self) -> bool {
+        self.drag.is_some() || self.writing.is_some()
+    }
+
     /// Toggles `tool` on or off (turning it off lets drags pan when zoomed in).
     pub fn toggle_tool(&mut self, tool: EditTool) {
         self.writing = None;

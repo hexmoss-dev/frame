@@ -48,8 +48,8 @@ impl Frame {
                 self.finish_edit_save_copy(dest, rev, result)
             }
             Message::EditSave => self.edit_save_overwrite(),
-            Message::EditSavedOverwrite(path, result) => {
-                self.finish_edit_save_overwrite(&path, result)
+            Message::EditSavedOverwrite(path, revision, result) => {
+                self.finish_edit_save_overwrite(&path, revision, result)
             }
             Message::EditCancel | Message::EditDone => {
                 self.edit_request_exit(ConfirmIntent::ExitEdit)
@@ -254,6 +254,9 @@ impl Frame {
         let Some(edit) = self.edit.as_mut() else {
             return false;
         };
+        if edit.exporting.is_some() {
+            return false;
+        }
         edit.commit_text();
         let Some(source) = edit.source_pixels.clone() else {
             if edit.loading.is_some() {
@@ -301,6 +304,9 @@ impl Frame {
         let Some(edit) = self.edit.as_mut() else {
             return false;
         };
+        if edit.exporting.is_some() {
+            return false;
+        }
         edit.commit_text();
         edit.confirming = None;
         if exit_after.is_some() {
@@ -368,6 +374,9 @@ impl Frame {
         let Some(edit) = self.edit.as_mut() else {
             return false;
         };
+        if edit.exporting.is_some() {
+            return false;
+        }
         edit.commit_text();
         let Some(source) = edit.source_pixels.clone() else {
             if edit.loading.is_some() {
@@ -440,7 +449,7 @@ impl Frame {
         let Some(edit) = self.edit.as_mut() else {
             return false;
         };
-        if !edit.can_overwrite {
+        if !edit.can_overwrite || edit.exporting.is_some() {
             return false;
         }
         edit.commit_text();
@@ -454,6 +463,7 @@ impl Frame {
             return true;
         };
         let doc = edit.doc.clone();
+        let revision = edit.doc.revision();
         let path = edit.path.clone();
         let task = self.sender.spawn_blocking(move || {
             let saved = doc
@@ -464,7 +474,7 @@ impl Frame {
                         .map_err(|error| ActionError::Save(error.to_string()))?;
                     Ok(Arc::new(pixels))
                 });
-            Message::EditSavedOverwrite(path, saved)
+            Message::EditSavedOverwrite(path, revision, saved)
         });
         edit.exporting = Some(task);
         true
@@ -473,30 +483,46 @@ impl Frame {
     pub(super) fn finish_edit_save_overwrite(
         &mut self,
         path: &Path,
+        revision: u64,
         result: Result<Arc<Pixels>, ActionError>,
     ) -> bool {
-        let uploaded = match &result {
-            Ok(pixels) => self.display.as_ref().and_then(|display| {
-                display.image_from_pixels(pixels.width, pixels.height, pixels.stride, &pixels.bytes)
-            }),
-            Err(_) => None,
-        };
         match result {
             Ok(pixels) => {
+                let matching_rev = self.edit.as_ref().is_some_and(|edit| {
+                    edit.path == path
+                        && edit.doc.revision() == revision
+                        && !edit.has_pending_input()
+                });
+                let uploaded = if matching_rev {
+                    self.display.as_ref().and_then(|display| {
+                        display.image_from_pixels(
+                            pixels.width,
+                            pixels.height,
+                            pixels.stride,
+                            &pixels.bytes,
+                        )
+                    })
+                } else {
+                    None
+                };
                 if let Some(edit) = self.edit.as_mut().filter(|edit| edit.path == path) {
                     edit.exporting = None;
-                    edit.own = (pixels.width, pixels.height);
-                    edit.source_pixels = Some(pixels);
-                    edit.source_image = uploaded;
-                    edit.doc.clear();
-                    edit.mark_saved();
+                    if edit.doc.revision() == revision && !edit.has_pending_input() {
+                        edit.own = (pixels.width, pixels.height);
+                        edit.source_pixels = Some(pixels);
+                        edit.source_image = uploaded;
+                        edit.doc.clear();
+                        edit.mark_saved();
+                    }
                 }
                 self.changed(path);
-                self.fit();
+                if matching_rev {
+                    self.fit();
+                }
                 self.sender.toast(tr!("toast-saved", name = name(path)));
             }
             Err(error) => {
-                if let Some(edit) = self.edit.as_mut() {
+                if let Some(edit) = self.edit.as_mut().filter(|edit| edit.path == path) {
                     edit.exporting = None;
                 }
                 tracing::warn!("cannot save {}: {error}", path.display());

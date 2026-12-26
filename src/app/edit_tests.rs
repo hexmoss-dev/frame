@@ -2,6 +2,7 @@ use std::{
     fs,
     os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Instant,
 };
 
@@ -501,5 +502,146 @@ fn entering_quick_edit_captures_first_pen_stroke_immediately() {
         frame.with(|app| app.edit.as_ref().expect("edit").doc.marks().len()),
         1,
         "first touch drag after shortcut E must commit a Pen stroke"
+    );
+}
+
+#[test]
+fn quick_edit_overwrite_save_keeps_edits_added_while_in_flight() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = png(dir.path(), "race.png", (160, 100), [255, 255, 255, 255]);
+    let mut frame = opened(&path);
+    frame.shortcut("e");
+    wait_edit_loaded(&mut frame);
+
+    let (a0, a1) = (
+        to_surface(&frame, (20.0, 25.0)),
+        to_surface(&frame, (100.0, 25.0)),
+    );
+    frame.drag_pointer(a0, a1);
+    let (rev1, saved_r1, src_ptr_before) = frame.with(|app| {
+        let edit = app.edit.as_ref().expect("edit");
+        let source = edit.source_pixels.as_ref().expect("source");
+        let baked = Arc::new(edit.doc.rasterize(source).expect("rasterize r1"));
+        (edit.doc.revision(), baked, Arc::as_ptr(source))
+    });
+
+    // Mid-drag completion for revision 1 must not wipe an in-progress second stroke.
+    let (b0, b1) = (
+        to_surface(&frame, (20.0, 70.0)),
+        to_surface(&frame, (100.0, 70.0)),
+    );
+    let now = Instant::now();
+    frame.touch_down(1, b0.0, b0.1, now);
+    frame.touch_move(1, b1.0, b1.1, now);
+    frame.send(Message::EditSavedOverwrite(
+        path.clone(),
+        rev1,
+        Ok(Arc::clone(&saved_r1)),
+    ));
+    frame.touch_up(1, now);
+
+    let rev2 = frame.with(|app| app.edit.as_ref().expect("edit").doc.revision());
+    assert_ne!(rev2, rev1);
+    assert_eq!(
+        frame.with(|app| app.edit.as_ref().expect("edit").doc.marks().len()),
+        2,
+        "stroke dragged across overwrite completion must survive"
+    );
+
+    // Committed-revision mismatch completion for revision 1 must also leave revision 2 intact.
+    frame.send(Message::EditSavedOverwrite(
+        path.clone(),
+        rev1,
+        Ok(saved_r1),
+    ));
+    assert_eq!(
+        frame.with(|app| app.edit.as_ref().expect("edit").doc.revision()),
+        rev2,
+        "stale overwrite completion must not clear concurrent edits"
+    );
+    assert_eq!(
+        frame.with(|app| app.edit.as_ref().expect("edit").doc.marks().len()),
+        2,
+        "stroke added while saving must survive stale overwrite completion"
+    );
+    assert!(
+        frame.with(|app| app.edit.as_ref().expect("edit").is_dirty()),
+        "session must remain dirty when newer edits arrived while saving"
+    );
+    assert_eq!(
+        frame.with(|app| {
+            Arc::as_ptr(
+                app.edit
+                    .as_ref()
+                    .expect("edit")
+                    .source_pixels
+                    .as_ref()
+                    .expect("source"),
+            )
+        }),
+        src_ptr_before,
+        "source pixels must stay unchanged when overwrite completion is stale"
+    );
+
+    // Saving again persists both strokes and marks the session clean.
+    frame.send(Message::EditSave);
+    frame.run_until("second overwrite completed", |driver| {
+        driver.with(|app| {
+            app.edit
+                .as_ref()
+                .is_some_and(|edit| edit.exporting.is_none())
+        })
+    });
+    assert!(frame.with(|app| !app.edit.as_ref().expect("edit").is_dirty()));
+    let saved = Pixels::from_png(&fs::read(&path).expect("read saved")).expect("valid png");
+    let straight = saved.straight();
+    for (x, y) in [(60usize, 25usize), (60usize, 70usize)] {
+        let idx = (y * 160 + x) * 4;
+        assert_eq!(
+            [straight[idx], straight[idx + 1], straight[idx + 2]],
+            [0xe6, 0x2d, 0x42],
+            "expected saved stroke pixel at ({x}, {y})"
+        );
+    }
+}
+
+#[test]
+fn quick_edit_guards_concurrent_exports_while_export_is_in_flight() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = png(dir.path(), "overlap.png", (80, 60), [255, 255, 255, 255]);
+    let mut driver = opened(&path);
+    driver.shortcut("e");
+    wait_edit_loaded(&mut driver);
+
+    // Build a standalone Frame with an active export task to test all four export entry points.
+    let mut app = Frame::new(driver.sender(), None);
+    let mut session = crate::edit::EditSession::new(path.clone(), (80, 60), false, false);
+    session.can_overwrite = true;
+    session.source_pixels = driver.with(|d| d.edit.as_ref().and_then(|e| e.source_pixels.clone()));
+    session.exporting = Some(app.sender.spawn(async move {
+        std::future::pending::<()>().await;
+        Message::EditCancel
+    }));
+    app.edit = Some(session);
+
+    assert!(
+        !app.edit_copy(),
+        "edit_copy must return false while an export is in flight"
+    );
+    assert!(
+        !app.edit_save_copy_choose(None),
+        "edit_save_copy_choose must return false while an export is in flight"
+    );
+    assert!(
+        !app.edit_save_copy_to(dir.path().join("copy.png")),
+        "edit_save_copy_to must return false while an export is in flight"
+    );
+    assert!(
+        !app.edit_save_overwrite(),
+        "edit_save_overwrite must return false while an export is in flight"
+    );
+    assert!(
+        app.edit.as_ref().expect("edit").exporting.is_some(),
+        "active export task must remain intact"
     );
 }
