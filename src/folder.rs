@@ -29,8 +29,8 @@ pub fn beside(path: &Path) -> Vec<PathBuf> {
         .unwrap_or(Path::new("."));
     let mut pictures = within(folder);
     if !pictures.iter().any(|picture| picture == path) {
-        pictures.push(path.to_owned());
-        pictures.sort_by(|a, b| ordered(a, b));
+        let pos = pictures.partition_point(|picture| ordered(picture, path) != Ordering::Greater);
+        pictures.insert(pos, path.to_owned());
     }
     pictures
 }
@@ -59,6 +59,14 @@ pub fn within(folder: &Path) -> Vec<PathBuf> {
 
 /// `a` against `b` as a folder's pictures are ordered.
 pub fn ordered(a: &Path, b: &Path) -> Ordering {
+    if let (Some(left), Some(right)) = (
+        a.file_name().and_then(OsStr::to_str),
+        b.file_name().and_then(OsStr::to_str),
+    ) && left.is_ascii()
+        && right.is_ascii()
+    {
+        return natural_ascii_ignore_case(left, right);
+    }
     natural(&name(a), &name(b))
 }
 
@@ -66,6 +74,33 @@ fn name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().to_lowercase())
         .unwrap_or_default()
+}
+
+fn natural_ascii_ignore_case(mut a: &str, mut b: &str) -> Ordering {
+    loop {
+        let (Some(&x), Some(&y)) = (a.as_bytes().first(), b.as_bytes().first()) else {
+            return a.is_empty().cmp(&b.is_empty()).reverse();
+        };
+        if x.is_ascii_digit() && y.is_ascii_digit() {
+            let (nx, rest_a) = take_digits(a);
+            let (ny, rest_b) = take_digits(b);
+            let (tx, ty) = (nx.trim_start_matches('0'), ny.trim_start_matches('0'));
+            let order = tx.len().cmp(&ty.len()).then_with(|| tx.cmp(ty));
+            if order != Ordering::Equal {
+                return order;
+            }
+            a = rest_a;
+            b = rest_b;
+        } else {
+            let lx = x.to_ascii_lowercase();
+            let ly = y.to_ascii_lowercase();
+            if lx != ly {
+                return lx.cmp(&ly);
+            }
+            a = &a[1..];
+            b = &b[1..];
+        }
+    }
 }
 
 /// `a` against `b` as a person orders them: numbers in them by their
@@ -104,41 +139,20 @@ fn take_digits(text: &str) -> (&str, &str) {
 }
 
 /// The path a program argument names: a path itself, or a `file:` link to
-/// one; none for a link to anything else.
+/// one; none for a link to anything else or any path containing a NUL byte.
 pub fn path_of(argument: &str) -> Option<PathBuf> {
+    if argument.as_bytes().contains(&0) {
+        return None;
+    }
     let Some(rest) = argument.strip_prefix("file://") else {
         return (!argument.contains("://")).then(|| PathBuf::from(argument));
     };
     // A link names its host before the path; this machine's is empty or
     // "localhost".
     let path = rest.strip_prefix("localhost").unwrap_or(rest);
-    path.starts_with('/').then(|| unescaped(path))
-}
-
-/// `text` with each `%` and two hexadecimal digits made the byte they
-/// stand for.
-fn unescaped(text: &str) -> PathBuf {
-    use std::os::unix::ffi::OsStringExt;
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        let hex = |at: usize| {
-            bytes
-                .get(at)
-                .and_then(|&byte| char::from(byte).to_digit(16))
-        };
-        if bytes[at] == b'%'
-            && let (Some(high), Some(low)) = (hex(at + 1), hex(at + 2))
-        {
-            out.push(u8::try_from(high * 16 + low).unwrap_or(b'%'));
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    PathBuf::from(std::ffi::OsString::from_vec(out))
+    path.starts_with('/')
+        .then(|| meridian_files::percent_decode_path(path))
+        .flatten()
 }
 
 #[cfg(test)]
