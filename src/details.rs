@@ -1,7 +1,12 @@
 //! What a picture's file says of it: its size and dates, and from its EXIF
 //! data the camera and lens it was taken with.
 
-use std::{fs::File, io::BufReader, path::Path, time::SystemTime};
+use std::{
+    fs::File,
+    io::{self, BufReader, Read, Seek, SeekFrom},
+    path::Path,
+    time::SystemTime,
+};
 
 use exif::{In, Reader, Tag, Value};
 use meridian_time::{Clock, Written, ZonedDateTime, civil};
@@ -22,22 +27,103 @@ pub struct Details {
     pub exposure: Option<String>,
 }
 
+/// Largest file size scanned for EXIF metadata, bounding `kamadak-exif` TIFF reads
+/// while covering large camera images.
+const MAX_EXIF_FILE_BYTES: u64 = 64 * 1024 * 1024;
+
 /// What the file at `path` says of its picture; nothing of its EXIF data
 /// where it has none or it cannot be read.
 pub fn read(path: &Path) -> Details {
-    let metadata = std::fs::metadata(path).ok();
-    let modified = (metadata.as_ref())
-        .and_then(|metadata| metadata.modified().ok())
-        .and_then(local);
+    read_bounded(path, MAX_EXIF_FILE_BYTES)
+}
+
+struct BoundedFile {
+    file: File,
+    pos: u64,
+    limit: u64,
+}
+
+impl BoundedFile {
+    fn new(file: File, limit: u64) -> Self {
+        Self {
+            file,
+            pos: 0,
+            limit,
+        }
+    }
+}
+
+impl Read for BoundedFile {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.pos >= self.limit {
+            let mut extra = [0_u8; 1];
+            if self.file.read(&mut extra)? > 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "picture exceeds EXIF read limit",
+                ));
+            }
+            return Ok(0);
+        }
+        let room = usize::try_from(self.limit - self.pos).unwrap_or(usize::MAX);
+        let cap = buf.len().min(room);
+        let read = self.file.read(&mut buf[..cap])?;
+        self.pos = self.pos.saturating_add(read as u64);
+        Ok(read)
+    }
+}
+
+impl Seek for BoundedFile {
+    fn seek(&mut self, from: SeekFrom) -> io::Result<u64> {
+        let target = match from {
+            SeekFrom::Start(offset) => offset,
+            SeekFrom::Current(delta) => self
+                .pos
+                .checked_add_signed(delta)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid seek"))?,
+            SeekFrom::End(delta) => {
+                let end = self.file.metadata()?.len().min(self.limit);
+                end.checked_add_signed(delta)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid seek"))?
+            }
+        };
+        if target > self.limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "seek past EXIF read limit",
+            ));
+        }
+        let pos = self.file.seek(SeekFrom::Start(target))?;
+        self.pos = pos;
+        Ok(pos)
+    }
+}
+
+fn read_bounded(path: &Path, max_exif_bytes: u64) -> Details {
+    let Ok(file) = crate::orientation::open_picture_file(path) else {
+        return Details::default();
+    };
+    let Ok(metadata) = file.metadata() else {
+        return Details::default();
+    };
+    if !metadata.is_file() {
+        return Details::default();
+    }
+    let modified = metadata.modified().ok().and_then(local);
     let mut details = Details {
-        bytes: metadata.as_ref().map(std::fs::Metadata::len),
+        bytes: Some(metadata.len()),
         modified,
         ..Details::default()
     };
-    let Ok(file) = File::open(path) else {
+    if metadata.len() > max_exif_bytes {
         return details;
-    };
-    let Ok(exif) = Reader::new().read_from_container(&mut BufReader::new(file)) else {
+    }
+    let Ok(exif) = Reader::new()
+        .read_from_container(&mut BufReader::new(BoundedFile::new(file, max_exif_bytes)))
+    else {
         return details;
     };
     let text = |tag| {
