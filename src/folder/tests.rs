@@ -55,3 +55,23 @@ fn symlink_directories_are_skipped_and_jpeg_heif_aliases_recognized() {
         .collect();
     assert_eq!(listed, ["a.jfif", "b.jpe", "c.hif"]);
 }
+
+#[test]
+fn path_of_rejects_embedded_nul_bytes() {
+    assert_eq!(path_of("file:///tmp/bad%00name.png"), None);
+    assert_eq!(path_of("file:///tmp/bad\0name.png"), None);
+    assert_eq!(path_of("bad\0name.png"), None);
+}
+
+#[test]
+fn beside_inserts_unlisted_extension_in_natural_order() {
+    let folder = tempfile::tempdir().unwrap();
+    for name in ["img1.png", "img2.png", "img10.png", "img5.raw"] {
+        std::fs::write(folder.path().join(name), b"").unwrap();
+    }
+    let listed: Vec<_> = beside(&folder.path().join("img5.raw"))
+        .iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(listed, ["img1.png", "img2.png", "img5.raw", "img10.png"]);
+}
