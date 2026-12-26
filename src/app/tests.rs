@@ -1274,3 +1274,18 @@ fn action_and_read_errors_display_their_details_and_implement_std_error() {
         ]
     );
 }
+
+#[test]
+fn target_drawn_side_clamps_zoom_requests_to_largest_without_overflow() {
+    assert_eq!(
+        super::decode::target_drawn_side(32_768.0),
+        crate::decoded::LARGEST
+    );
+    assert_eq!(
+        super::decode::target_drawn_side(1e12),
+        crate::decoded::LARGEST
+    );
+    assert_eq!(super::decode::target_drawn_side(f32::INFINITY), 512);
+    assert_eq!(super::decode::target_drawn_side(f32::NAN), 512);
+    assert_eq!(super::decode::target_drawn_side(600.0), 1024);
+}

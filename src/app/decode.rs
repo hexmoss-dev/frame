@@ -20,6 +20,20 @@ const SHARP_ENOUGH: f32 = 1.1;
 /// its longest side, so that zooming draws it again only now and then.
 const DRAWN_STEP: u32 = 512;
 
+pub(crate) fn target_drawn_side(wants: f32) -> u32 {
+    if !wants.is_finite() || wants <= 0.0 {
+        return DRAWN_STEP;
+    }
+    let rounded = wants.ceil();
+    if rounded >= decoded::LARGEST as f32 {
+        return decoded::LARGEST;
+    }
+    (rounded as u32)
+        .div_ceil(DRAWN_STEP)
+        .saturating_mul(DRAWN_STEP)
+        .min(decoded::LARGEST)
+}
+
 impl Frame {
     /// Reads what the file of the picture shown says of it, while the
     /// details are shown.
@@ -245,7 +259,7 @@ impl Frame {
         }
         let zoomed_in = shown.zoomed_in(self.zoom);
         let side = if drawing {
-            (wants.ceil() as u32).div_ceil(DRAWN_STEP) * DRAWN_STEP
+            target_drawn_side(wants)
         } else if zoomed_in {
             own.0.max(own.1)
         } else {
