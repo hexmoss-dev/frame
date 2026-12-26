@@ -81,6 +81,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.4.0" date="2026-12-26">
+      <description>
+        <p>Image Viewer adds Quick Edit mode for cropping and annotating pictures with Pen, Highlighter, Arrow, Box, Text, Redact, and Numbered Step tools, undo and redo, clipboard export, and safe saving for static PNG and JPEG files, rejects non-regular or oversized files during rotation, and builds against meridian-toolkit 0.9.0.</p>
+        <p xml:lang="uk">Переглядач зображень додає режим швидкого редагування для обрізання та анотування зображень інструментами пера, маркера, стрілки, рамки, тексту, приховування й нумерованих кроків зі скасуванням і повторенням, копіюванням у буфер обміну та безпечним збереженням для статичних PNG і JPEG, відхиляє нерегулярні або надто великі файли під час обертання та збирається з meridian-toolkit 0.9.0.</p>
+        <p xml:lang="ru">Просмотрщик изображений добавляет режим быстрого редактирования для обрезки и аннотирования изображений инструментами пера, маркера, стрелки, рамки, текста, скрытия и нумерованных шагов с отменой и повтором, копированием в буфер обмена и безопасным сохранением для статических PNG и JPEG, отклоняет нерегулярные или слишком большие файлы при повороте и собирается с meridian-toolkit 0.9.0.</p>
+      </description>
+    </release>
     <release version="0.3.2" date="2026-12-24">
       <description>
         <p>Image Viewer builds against meridian-toolkit 0.8.3.</p>

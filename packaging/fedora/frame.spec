@@ -4,7 +4,7 @@
 
 Name:           frame
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.3.2
+Version:        0.4.0
 Release:        1%{?dist}
 Summary:        Look at pictures
 
@@ -108,6 +108,11 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Sat Dec 26 2026 sachesi <xsachesi@pm.me> - 0.4.0-1
+- Add Quick Edit mode with crop, annotation brushes, undo and redo, clipboard export, and save dialogs
+- Reject non-regular and oversized files during rotation
+- Build against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.9.0
+
 * Thu Dec 24 2026 sachesi <xsachesi@pm.me> - 0.3.2-1
 - Build against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.8.3
 
