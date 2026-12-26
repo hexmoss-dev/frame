@@ -8,7 +8,7 @@ use meridian_toolkit::Pixels;
 
 /// The longest side a picture is read at whole: as large as images go on
 /// most graphics cards.
-const LARGEST: u32 = 16_384;
+pub(crate) const LARGEST: u32 = 16_384;
 
 /// How long a frame shows that says it shows for next to no time, as
 /// moving pictures made for browsers expect.
