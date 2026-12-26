@@ -105,3 +105,59 @@ fn zero_denominator_exposure_time_is_omitted() {
     let missing = super::read(&dir.path().join("missing.jpg"));
     assert_eq!(missing.bytes, None);
 }
+
+#[test]
+fn read_rejects_fifo_without_blocking() {
+    let dir = tempfile::tempdir().unwrap();
+    let fifo = dir.path().join("picture.fifo");
+    let status = std::process::Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap();
+    assert!(status.success(), "mkfifo failed");
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let fifo_for_thread = fifo.clone();
+    let handle = std::thread::spawn(move || {
+        let _ = tx.send(super::read(&fifo_for_thread));
+    });
+    if let Ok(details) = rx.recv_timeout(std::time::Duration::from_secs(1)) {
+        handle.join().unwrap();
+        assert_eq!(details, super::Details::default());
+    } else {
+        drop(std::fs::OpenOptions::new().write(true).open(&fifo));
+        let _ = handle.join();
+        panic!("details::read blocked on writerless FIFO");
+    }
+}
+
+#[test]
+fn read_bounded_skips_oversized_tiff_without_parsing_exif() {
+    use exif::{Field, In, Tag, Value, experimental::Writer};
+
+    let dir = tempfile::tempdir().unwrap();
+    let field = Field {
+        tag: Tag::Make,
+        ifd_num: In::PRIMARY,
+        value: Value::Ascii(vec![b"Canon".to_vec()]),
+    };
+    let mut writer = Writer::new();
+    writer.push_field(&field);
+    let mut tiff = std::io::Cursor::new(Vec::new());
+    writer.write(&mut tiff, false).unwrap();
+    let mut bytes = tiff.into_inner();
+    bytes.resize(1024, 0);
+
+    let path = dir.path().join("large.tiff");
+    std::fs::write(&path, &bytes).unwrap();
+
+    let bounded = super::read_bounded(&path, 512);
+    assert_eq!(bounded.bytes, Some(1024));
+    assert_eq!(
+        bounded.camera, None,
+        "oversized TIFF past max_exif_bytes must not be parsed"
+    );
+
+    let within = super::read_bounded(&path, 2048);
+    assert_eq!(within.camera.as_deref(), Some("Canon"));
+}

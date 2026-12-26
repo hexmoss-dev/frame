@@ -134,7 +134,7 @@ pub fn turn(path: &Path, turn: Turn) -> io::Result<()> {
     Ok(())
 }
 
-fn open_picture_file(path: &Path) -> io::Result<std::fs::File> {
+pub(crate) fn open_picture_file(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(all(
         target_os = "linux",
         any(
