@@ -25,6 +25,7 @@ Press `F8` or choose Show Details from the window menu to open the details sideb
 
 ## Editing and file actions
 
+- Quick Edit (`E` or the Edit button) opens a floating markup bar with Crop and seven annotation brushes (Pen, Highlighter, Arrow, Box, Text, Redact, and Numbered Step), five colors, three sizes, and Undo/Redo. Copy (`Ctrl+C`) copies the rasterized PNG to the clipboard, and Save a Copy (`Ctrl+Shift+S`) writes a new file without modifying the original. Explicit Save (`Ctrl+S`) is shown only for writable static PNG and JPEG files; animated images and SVGs rasterize the current frame to PNG through Copy or Save a Copy. Closing or leaving Quick Edit with unsaved changes asks whether to keep editing, discard, or save a copy.
 - Rotate Left (`Ctrl+Shift+R`), Rotate Right (`Ctrl+R`), Flip Horizontally, and Flip Vertically update JPEG, PNG, and TIFF files by writing the EXIF orientation tag without re-encoding pixels. For HEIC and AVIF files, Frame updates container transform properties along with the thumbnail, alpha plane, and EXIF orientation.
 - Move to Trash (`Delete`) sends the current picture to the trash and advances to the next picture in the folder. Click Undo in the toast notification to restore it.
 - Copy (`Ctrl+C`) places the current file URI on the clipboard.
@@ -36,6 +37,7 @@ Press `F8` or choose Show Details from the window menu to open the details sideb
 | Action | Shortcut |
 | --- | --- |
 | Open picture | `Ctrl+O` |
+| Quick edit | `E` |
 | Copy picture | `Ctrl+C` |
 | Rotate right | `Ctrl+R` |
 | Rotate left | `Ctrl+Shift+R` |
