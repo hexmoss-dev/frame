@@ -1,8 +1,11 @@
 mod actions;
 mod decode;
+mod edit;
 mod input;
 mod view;
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod tests;
 
@@ -15,12 +18,17 @@ use std::{
     time::Duration,
 };
 
-use meridian_toolkit::{Display, prelude::*};
+use meridian_toolkit::{
+    Display, Pixels, Touch,
+    annotate::{Brush, Size},
+    prelude::*,
+};
 
 use crate::{
     ID,
     decoded::Decoded,
     details::Details,
+    edit::{EditSession, EditTool},
     folder,
     openers::{Catalog, Opener},
     orientation::Turn,
@@ -96,6 +104,8 @@ pub enum ActionError {
     Restore(String),
     Wallpaper(String),
     Turn(String),
+    Save(String),
+    CopyEdited(String),
 }
 
 impl fmt::Display for ActionError {
@@ -105,7 +115,9 @@ impl fmt::Display for ActionError {
             | Self::Trash(detail)
             | Self::Restore(detail)
             | Self::Wallpaper(detail)
-            | Self::Turn(detail) => f.write_str(detail),
+            | Self::Turn(detail)
+            | Self::Save(detail)
+            | Self::CopyEdited(detail) => f.write_str(detail),
         }
     }
 }
@@ -178,6 +190,33 @@ pub enum Message {
     /// it was.
     Turn(Turn),
     Turned(PathBuf, Turn, Result<(), ActionError>),
+    /// Enters Quick Edit mode on the current readable picture.
+    EditStart,
+    EditSourceLoaded(PathBuf, u64, Result<Arc<Pixels>, ReadFailure>, bool),
+    EditToggleTool(EditTool),
+    EditSelectTool(EditTool),
+    EditColor(usize),
+    EditSize(Size),
+    EditUndo,
+    EditRedo,
+    EditTouched(Touch),
+    EditPointed(Option<(f32, f32)>),
+    EditTextChanged(String),
+    EditTextCommit,
+    EditTextCancel,
+    EditCopy,
+    EditCopied(Result<Vec<u8>, ActionError>),
+    EditSaveCopy,
+    EditSaveCopyChosen(Result<Option<PathBuf>, ActionError>),
+    EditSavedCopy(PathBuf, u64, Result<(), ActionError>),
+    EditSave,
+    EditSavedOverwrite(PathBuf, Result<Arc<Pixels>, ActionError>),
+    EditCancel,
+    EditDone,
+    EditRequestClose,
+    EditDismissConfirm,
+    EditDiscard,
+    EditConfirmSaveCopy,
 }
 
 /// A picture read to show: its own size, the size it was read at, and its
@@ -282,6 +321,8 @@ pub(crate) struct Frame {
     /// for an in-flight turn on the same file to finish first.
     trashing: HashSet<PathBuf>,
     pending_trash: VecDeque<PathBuf>,
+    /// Active opt-in Quick Edit session, if open.
+    edit: Option<EditSession>,
 }
 
 impl Frame {
@@ -331,6 +372,7 @@ impl Frame {
             turns: VecDeque::new(),
             trashing: HashSet::new(),
             pending_trash: VecDeque::new(),
+            edit: None,
         }
     }
 
@@ -357,10 +399,15 @@ impl Frame {
 
     /// How the picture shown fits its room, once it is read.
     fn shown(&self) -> Option<Shown> {
-        let Some(Picture::Read { own, .. }) =
-            self.current().and_then(|path| self.pictures.get(path))
-        else {
-            return None;
+        let own = if let Some(edit) = &self.edit {
+            edit.own
+        } else {
+            let Some(Picture::Read { own, .. }) =
+                self.current().and_then(|path| self.pictures.get(path))
+            else {
+                return None;
+            };
+            *own
         };
         Some(Shown {
             own: (own.0 as f32, own.1 as f32),
@@ -383,6 +430,7 @@ impl Frame {
     /// Shows the picture at `self.at` whole, reading it and those beside
     /// it as needed, and lets go of the rest.
     fn show(&mut self) {
+        self.edit = None;
         self.shown += 1;
         self.played = 0;
         self.ticking = None;
@@ -430,7 +478,7 @@ impl Frame {
 
     /// Shows the next frame of a moving picture after the one shown.
     fn tick(&mut self) {
-        if self.suspended.get() {
+        if self.suspended.get() || self.edit.is_some() {
             self.ticking = None;
             return;
         }
@@ -531,8 +579,56 @@ impl Frame {
             Message::Turn(turn) => return self.request_turn(turn),
             Message::Turned(path, turn, turned) => self.finish_turn(path, turn, turned),
             Message::Returned(back) => self.finish_return(back),
+            edit_msg => return self.apply_edit(edit_msg),
         }
         true
+    }
+
+    fn edit_body(&self, cx: &Context, edit: &EditSession) -> Body<Message> {
+        let save_primary = if edit.can_overwrite {
+            Message::EditSave
+        } else {
+            Message::EditSaveCopy
+        };
+        let mut body = Body::page(self.page(cx, false))
+            .window_title(tr!("window-title", name = name(&edit.path)))
+            .menu(self.menu())
+            .on_window_change(Message::WindowChanged)
+            .shortcuts(self.shortcuts())
+            .shortcut("<Control>z", Message::EditUndo)
+            .shortcut("<Control><Shift>z", Message::EditRedo)
+            .shortcut("<Control>y", Message::EditRedo)
+            .shortcut("<Control>c", Message::EditCopy)
+            .shortcut("<Control><Shift>s", Message::EditSaveCopy)
+            .shortcut("<Control>s", save_primary)
+            .shortcut("<Control>plus", Message::ZoomBy(KEY_ZOOM))
+            .shortcut("<Control>equal", Message::ZoomBy(KEY_ZOOM))
+            .shortcut("<Control>minus", Message::ZoomBy(1.0 / KEY_ZOOM))
+            .shortcut("<Control>0", Message::Whole)
+            .shortcut("Escape", Message::EditCancel);
+        if edit.writing.is_none() {
+            body = body
+                .shortcut("c", Message::EditSelectTool(EditTool::Crop))
+                .shortcut("p", Message::EditSelectTool(EditTool::Brush(Brush::Pen)))
+                .shortcut(
+                    "h",
+                    Message::EditSelectTool(EditTool::Brush(Brush::Highlighter)),
+                )
+                .shortcut("a", Message::EditSelectTool(EditTool::Brush(Brush::Arrow)))
+                .shortcut("b", Message::EditSelectTool(EditTool::Brush(Brush::Box)))
+                .shortcut("t", Message::EditSelectTool(EditTool::Brush(Brush::Text)))
+                .shortcut("r", Message::EditSelectTool(EditTool::Brush(Brush::Redact)))
+                .shortcut("n", Message::EditSelectTool(EditTool::Brush(Brush::Step)))
+                .shortcut("plus", Message::ZoomBy(KEY_ZOOM))
+                .shortcut("equal", Message::ZoomBy(KEY_ZOOM))
+                .shortcut("minus", Message::ZoomBy(1.0 / KEY_ZOOM))
+                .shortcut("0", Message::Whole)
+                .shortcut("1", Message::Actual);
+        }
+        if edit.is_dirty() {
+            body = body.on_close(Message::EditRequestClose);
+        }
+        body
     }
 }
 
@@ -549,13 +645,16 @@ impl App for Frame {
 
     fn body(&self, cx: &Context) -> Body<Message> {
         self.fullscreen.set(cx.fullscreen());
+        if let Some(edit) = &self.edit {
+            return self.edit_body(cx, edit);
+        }
         let fullscreen = cx.fullscreen();
         let resting = self.resting && fullscreen;
         let window_title = self.current().map_or_else(
             || tr!("app-title"),
             |path| tr!("window-title", name = name(path)),
         );
-        let body = Body::page(self.page(cx, resting))
+        let mut body = Body::page(self.page(cx, resting))
             .window_title(window_title)
             .menu(self.menu())
             .on_window_change(Message::WindowChanged)
@@ -581,6 +680,9 @@ impl App for Frame {
             .shortcut("<Control>0", Message::Whole)
             .shortcut("1", Message::Actual)
             .shortcut("F11", Message::Fullscreen(!fullscreen));
+        if self.is_readable() {
+            body = body.shortcut("e", Message::EditStart);
+        }
         let body = match self.current() {
             Some(path) => body
                 .info(self.details_panel(path, cx.clock_24h()))
@@ -595,7 +697,7 @@ impl App for Frame {
     }
 }
 
-fn name(path: &Path) -> String {
+pub(crate) fn name(path: &Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),

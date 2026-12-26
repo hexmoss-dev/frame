@@ -4,6 +4,7 @@
 mod app;
 mod decoded;
 mod details;
+mod edit;
 mod folder;
 mod i18n;
 mod openers;

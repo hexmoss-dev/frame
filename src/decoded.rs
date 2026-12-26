@@ -4,6 +4,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use meridian_picture::{Frames, LoadError, Picture};
+use meridian_toolkit::Pixels;
 
 /// The longest side a picture is read at whole: as large as images go on
 /// most graphics cards.
@@ -54,6 +55,50 @@ pub async fn whole(
             own,
         };
         Decoded::of(read)
+    })
+    .await)
+}
+
+/// Decodes the full-resolution pixels for editing: the current frame of an
+/// animated picture, a rasterized drawing at its own dimensions, or a static
+/// raster image at full size.
+///
+/// # Errors
+/// As [`meridian_picture::load`] or [`meridian_picture::load_frames`].
+pub async fn frame_pixels(
+    path: PathBuf,
+    own: (u32, u32),
+    frame_index: usize,
+    drawing: bool,
+    animated: bool,
+) -> Result<Pixels, LoadError> {
+    let picture = if animated {
+        let read = meridian_picture::load_frames(&path, None).await?;
+        let count = read.frames.len();
+        if count == 0 {
+            return Err(LoadError::Refused("no frames decoded".to_owned()));
+        }
+        read.frames
+            .into_iter()
+            .nth(frame_index % count)
+            .map(|(picture, _)| picture)
+            .ok_or_else(|| LoadError::Refused("no frames decoded".to_owned()))?
+    } else if drawing {
+        let side = own.0.max(own.1).clamp(1, LARGEST);
+        meridian_picture::load_drawn(&path, Some(LARGEST), Some(side)).await?
+    } else {
+        meridian_picture::load(&path, Some(LARGEST)).await?
+    };
+    Ok(blocking::unblock(move || {
+        let width = picture.width;
+        let height = picture.height;
+        let stride = width.saturating_mul(4);
+        Pixels {
+            width,
+            height,
+            stride,
+            bytes: argb(picture),
+        }
     })
     .await)
 }
