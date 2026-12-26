@@ -135,15 +135,28 @@ pub fn encode_pixels(pixels: &Pixels, format: EncodeFormat) -> Result<Vec<u8>, E
     }
 }
 
+pub(crate) fn checked_pixel_byte_len(
+    width: u32,
+    height: u32,
+    channels: usize,
+) -> Result<usize, EditFileError> {
+    usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .and_then(|count| count.checked_mul(channels))
+        .ok_or_else(|| EditFileError::Encode("image dimensions overflow".to_owned()))
+}
+
 fn encode_jpeg(pixels: &Pixels) -> Result<Vec<u8>, EditFileError> {
     let straight = pixels.straight();
-    let expected = pixels.width as usize * pixels.height as usize * 4;
+    let expected = checked_pixel_byte_len(pixels.width, pixels.height, 4)?;
     if straight.len() != expected {
         return Err(EditFileError::Encode(
             "pixel buffer size mismatch".to_owned(),
         ));
     }
-    let mut rgb = Vec::with_capacity(pixels.width as usize * pixels.height as usize * 3);
+    let rgb_len = checked_pixel_byte_len(pixels.width, pixels.height, 3)?;
+    let mut rgb = Vec::with_capacity(rgb_len);
     for rgba in straight.as_chunks::<4>().0 {
         let [red, green, blue, alpha] = *rgba;
         if alpha == 255 {
@@ -207,6 +220,11 @@ fn write_atomic(
         temp.as_file().set_permissions(perms)?;
     }
     temp.persist(target).map_err(|error| error.error)?;
+    if let Ok(dir) = fs::File::open(folder)
+        && let Err(error) = dir.sync_all()
+    {
+        tracing::debug!("could not sync folder {}: {error}", folder.display());
+    }
     Ok(())
 }
 

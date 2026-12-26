@@ -232,3 +232,15 @@ fn suggested_copy_name_and_atomic_encode_writers_handle_png_jpeg_and_errors() {
     ));
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).expect("unlock");
 }
+
+#[test]
+fn checked_pixel_byte_len_rejects_dimension_overflow() {
+    assert!(matches!(
+        super::encode::checked_pixel_byte_len(u32::MAX, u32::MAX, 4),
+        Err(EditFileError::Encode(_))
+    ));
+    assert_eq!(
+        super::encode::checked_pixel_byte_len(10, 20, 3).unwrap(),
+        600
+    );
+}
