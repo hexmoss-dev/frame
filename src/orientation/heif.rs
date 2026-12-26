@@ -224,6 +224,12 @@ fn number(bytes: &[u8], at: usize, size: usize) -> Option<u64> {
     )
 }
 
+/// Caps item counts in HEIF `iloc` and `ipma` boxes so malformed metadata
+/// cannot exhaust memory.
+const MAX_HEIF_ITEMS: usize = 65_536;
+/// Caps cumulative extents and references in HEIF `iloc` and `iref` boxes.
+const MAX_HEIF_EXTENTS: usize = 65_536;
+
 /// Writes `value` big endian over the `size` bytes at `at`.
 fn put(bytes: &mut [u8], at: usize, size: usize, value: u64) -> io::Result<()> {
     if size > 8 {
@@ -232,8 +238,11 @@ fn put(bytes: &mut [u8], at: usize, size: usize, value: u64) -> io::Result<()> {
     if size < 8 && value >> (size * 8) != 0 {
         return Err(invalid("an item moved past what its place can say"));
     }
+    let end = at
+        .checked_add(size)
+        .ok_or_else(|| invalid("a HEIF box cut short"))?;
     let field = bytes
-        .get_mut(at..at + size)
+        .get_mut(at..end)
         .ok_or_else(|| invalid("a HEIF box cut short"))?;
     for (at, byte) in field.iter_mut().rev().enumerate() {
         *byte = (value >> (at * 8)) as u8;
@@ -306,10 +315,16 @@ fn references(bytes: &[u8], iref: Span) -> io::Result<Vec<Reference>> {
     let mut reader = Reader::of(bytes, iref);
     let (version, _) = reader.full()?;
     let mut found = Vec::new();
+    let mut total_refs = 0_usize;
     for reference in boxes(bytes, reader.at..iref.end)? {
         let mut reader = Reader::of(bytes, reference);
         let from = reader.id(version)?;
-        let to = (0..reader.u16()?)
+        let count = usize::from(reader.u16()?);
+        total_refs = total_refs
+            .checked_add(count)
+            .filter(|&total| total <= MAX_HEIF_EXTENTS)
+            .ok_or_else(|| invalid("too many HEIF references"))?;
+        let to = (0..count)
             .map(|_| reader.id(version))
             .collect::<io::Result<_>>()?;
         found.push((reference.kind, from, to));
@@ -399,15 +414,19 @@ fn locations(bytes: &[u8], iloc: Span) -> io::Result<Vec<Location>> {
         return Err(invalid("an invalid HEIF field size"));
     }
     let count = if version < 2 {
-        u32::from(reader.u16()?)
+        usize::from(reader.u16()?)
     } else {
-        reader.u32()?
+        usize::try_from(reader.u32()?).map_err(|_| invalid("too many HEIF items"))?
     };
+    if count > MAX_HEIF_ITEMS {
+        return Err(invalid("too many HEIF items"));
+    }
     let field = |reader: &mut Reader<'_>, size: usize| {
         let at = reader.at;
         reader.number(size).map(|value| Field { at, size, value })
     };
     let mut found = Vec::new();
+    let mut total_extents = 0_usize;
     for _ in 0..count {
         let id = if version < 2 {
             u32::from(reader.u16()?)
@@ -417,8 +436,16 @@ fn locations(bytes: &[u8], iloc: Span) -> io::Result<Vec<Location>> {
         let method = if version == 0 { 0 } else { reader.u16()? & 0xF };
         let reference = reader.u16()?;
         let base = field(&mut reader, base_size)?;
-        let mut extents = Vec::new();
-        for _ in 0..reader.u16()? {
+        let extent_count = usize::from(reader.u16()?);
+        if offset_size == 0 && length_size == 0 && index_size == 0 && extent_count > 1 {
+            return Err(invalid("invalid zero-width HEIF extents"));
+        }
+        total_extents = total_extents
+            .checked_add(extent_count)
+            .filter(|&total| total <= MAX_HEIF_EXTENTS)
+            .ok_or_else(|| invalid("too many HEIF extents"))?;
+        let mut extents = Vec::with_capacity(extent_count);
+        for _ in 0..extent_count {
             reader.number(index_size)?;
             let offset = field(&mut reader, offset_size)?;
             extents.push((offset, reader.number(length_size)?));
@@ -471,7 +498,17 @@ impl Location {
             return Ok(());
         }
         let place = |offset: Field| self.base.value.saturating_add(offset.value);
-        if (self.extents.iter()).any(|&(offset, _)| meta.contains(&(place(offset) as usize))) {
+        let meta_start = meta.start as u64;
+        let meta_end = meta.end as u64;
+        if self.extents.iter().any(|&(offset, length)| {
+            let start = place(offset);
+            let end = if length == 0 {
+                u64::MAX
+            } else {
+                start.saturating_add(length)
+            };
+            start < meta_end && end > meta_start
+        }) {
             return Err(invalid("an item whose bytes are in the meta box"));
         }
         let mut put_moved = |field: Field| {
@@ -482,7 +519,12 @@ impl Location {
             if field.size == 0 {
                 return Err(invalid("an item moved past what its place can say"));
             }
-            put(written, at + field.at - was, field.size, value)
+            let dest = field
+                .at
+                .checked_sub(was)
+                .and_then(|delta| at.checked_add(delta))
+                .ok_or_else(|| invalid("an item offset outside the meta box"))?;
+            put(written, dest, field.size, value)
         };
         let after = meta.end as u64;
         if self.base.size > 0 && self.base.value >= after {
@@ -516,8 +558,12 @@ impl Associations {
     fn read(bytes: &[u8], ipma: Span) -> io::Result<Self> {
         let mut reader = Reader::of(bytes, ipma);
         let (version, flags) = reader.full()?;
-        let mut items = Vec::new();
-        for _ in 0..reader.u32()? {
+        let count = usize::try_from(reader.u32()?).map_err(|_| invalid("too many HEIF items"))?;
+        if count > MAX_HEIF_ITEMS {
+            return Err(invalid("too many HEIF items"));
+        }
+        let mut items = Vec::with_capacity(count);
+        for _ in 0..count {
             let id = reader.id(version)?;
             let mut places = Vec::new();
             for _ in 0..reader.u8()? {

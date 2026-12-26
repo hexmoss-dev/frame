@@ -157,3 +157,84 @@ fn iloc_rejects_invalid_field_sizes_and_overflowing_extents() {
     let span = super::boxes(&iloc, 0..iloc.len()).unwrap()[0];
     assert!(locations(&iloc, span).is_err());
 }
+
+#[test]
+fn iloc_rejects_zero_width_multi_extent_bomb_and_ipma_oversized_count() {
+    // iloc v0 with offset_size=0, length_size=0, base_size=0, 1 item with 65535 zero-byte extents.
+    let mut iloc_body = Vec::new();
+    iloc_body.extend_from_slice(&0_u32.to_be_bytes()); // version=0, flags=0
+    iloc_body.extend_from_slice(&0_u16.to_be_bytes()); // sizes = 0x0000
+    iloc_body.extend_from_slice(&1_u16.to_be_bytes()); // item_count = 1
+    iloc_body.extend_from_slice(&1_u16.to_be_bytes()); // item_id = 1
+    iloc_body.extend_from_slice(&0_u16.to_be_bytes()); // data_reference_index = 0
+    iloc_body.extend_from_slice(&u16::MAX.to_be_bytes()); // extent_count = 65535
+    let iloc = super::boxed(*b"iloc", &iloc_body).unwrap();
+    let span = super::boxes(&iloc, 0..iloc.len()).unwrap()[0];
+    assert!(
+        locations(&iloc, span).is_err(),
+        "iloc must reject zero-width multi-extent amplification bomb"
+    );
+
+    // ipma v0 claiming u32::MAX entries in a tiny box.
+    let mut ipma_body = Vec::new();
+    ipma_body.extend_from_slice(&0_u32.to_be_bytes());
+    ipma_body.extend_from_slice(&u32::MAX.to_be_bytes());
+    let ipma = super::boxed(*b"ipma", &ipma_body).unwrap();
+    let ipma_span = super::boxes(&ipma, 0..ipma.len()).unwrap()[0];
+    assert!(
+        Associations::read(&ipma, ipma_span).is_err(),
+        "ipma must reject item counts above cap"
+    );
+}
+
+#[test]
+fn location_moved_rejects_extents_overlapping_meta_from_before() {
+    let mut written = [0u8; 64];
+    // Extent starts at 50 (before meta 100..200) and spans 100 bytes (50..150, overlapping meta).
+    let spanning = super::Location {
+        id: 1,
+        in_file: true,
+        in_meta: false,
+        base: super::Field {
+            at: 0,
+            size: 0,
+            value: 0,
+        },
+        extents: vec![(
+            super::Field {
+                at: 8,
+                size: 4,
+                value: 50,
+            },
+            100,
+        )],
+    };
+    assert!(
+        spanning.moved(&mut written, 0, 0, 100..200, 16).is_err(),
+        "extent starting before meta and overlapping into meta must be rejected"
+    );
+
+    // Extent with length == 0 extends to EOF, so starting before meta overlaps meta.
+    let to_eof = super::Location {
+        id: 2,
+        in_file: true,
+        in_meta: false,
+        base: super::Field {
+            at: 0,
+            size: 0,
+            value: 0,
+        },
+        extents: vec![(
+            super::Field {
+                at: 8,
+                size: 4,
+                value: 50,
+            },
+            0,
+        )],
+    };
+    assert!(
+        to_eof.moved(&mut written, 0, 0, 100..200, 16).is_err(),
+        "extent with length=0 before meta extends through meta and must be rejected"
+    );
+}
