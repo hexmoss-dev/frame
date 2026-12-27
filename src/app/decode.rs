@@ -1,7 +1,6 @@
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use meridian_toolkit::Image;
@@ -11,7 +10,7 @@ use crate::{
     details::{self, Details},
 };
 
-use super::{Frame, Larger, Message, Picture, ReadFailure, UnreadableReason};
+use super::{Frame, FrameSlot, Larger, Message, Picture, ReadFailure, UnreadableReason};
 
 /// How much larger than what was read a picture shows before it is read
 /// again larger.
@@ -66,7 +65,8 @@ impl Frame {
                 .is_some_and(|(expected, _)| *expected == generation);
         if matches {
             self.detailing = None;
-            self.details = Some((path, details));
+            self.details = Some((path, Arc::new(details)));
+            self.details_rev = self.details_rev.wrapping_add(1);
         }
         matches
     }
@@ -84,6 +84,7 @@ impl Frame {
         }
         if self.details.as_ref().is_some_and(|(read, _)| read == path) {
             self.details = None;
+            self.details_rev = self.details_rev.wrapping_add(1);
         }
         if self.current() == Some(path) {
             // What shows stays until the picture is read again.
@@ -126,16 +127,35 @@ impl Frame {
         self.reading.insert(path, (generation, task));
     }
 
-    fn images(&self, decoded: &Decoded) -> Vec<(Option<Image>, Duration)> {
-        let (width, height) = decoded.size;
-        (decoded.frames.iter())
-            .map(|(pixels, delay)| {
-                let image = self.display.as_ref().and_then(|display| {
-                    display.image_from_pixels(width, height, width * 4, pixels)
-                });
-                (image, *delay)
-            })
-            .collect()
+    fn upload_frame(&self, (width, height): (u32, u32), pixels: &[u8]) -> Option<Image> {
+        self.display
+            .as_ref()
+            .and_then(|display| display.image_from_pixels(width, height, width * 4, pixels))
+    }
+
+    pub(super) fn ensure_current_frame_uploaded(&mut self) {
+        let Some(path) = self.current().map(Path::to_owned) else {
+            return;
+        };
+        let Some(Picture::Read { size, frames, .. }) = self.pictures.get_mut(&path) else {
+            return;
+        };
+        if frames.is_empty() {
+            return;
+        }
+        let idx = self.played % frames.len();
+        if !matches!(frames[idx].0, FrameSlot::Pending(_)) {
+            return;
+        }
+        let size = *size;
+        let slot = std::mem::replace(&mut frames[idx].0, FrameSlot::Uploaded(None));
+        if let FrameSlot::Pending(pixels) = slot {
+            let image = self
+                .display
+                .as_ref()
+                .and_then(|display| display.image_from_pixels(size.0, size.1, size.0 * 4, &pixels));
+            frames[idx].0 = FrameSlot::Uploaded(image);
+        }
     }
 
     pub(super) fn take_read(
@@ -158,15 +178,36 @@ impl Frame {
                 Picture::Unreadable(UnreadableReason::DamagedOrUnsupported)
             }
             Ok(decoded) => {
-                let frames = self.images(&decoded);
-                if self.display.is_some() && frames.iter().all(|(image, _)| image.is_none()) {
-                    tracing::warn!("cannot upload {} to display", path.display());
-                    Picture::Unreadable(UnreadableReason::DamagedOrUnsupported)
+                let own = decoded.own;
+                let size = decoded.size;
+                let drawing = decoded.drawing;
+                let raw_frames = match Arc::try_unwrap(decoded) {
+                    Ok(owned) => owned.frames,
+                    Err(shared) => shared.frames.clone(),
+                };
+                if raw_frames.len() == 1 {
+                    let (pixels, delay) = &raw_frames[0];
+                    let image = self.upload_frame(size, pixels);
+                    if self.display.is_some() && image.is_none() {
+                        tracing::warn!("cannot upload {} to display", path.display());
+                        Picture::Unreadable(UnreadableReason::DamagedOrUnsupported)
+                    } else {
+                        Picture::Read {
+                            own,
+                            size,
+                            drawing,
+                            frames: vec![(FrameSlot::Uploaded(image), *delay)],
+                        }
+                    }
                 } else {
+                    let frames = raw_frames
+                        .into_iter()
+                        .map(|(pixels, delay)| (FrameSlot::Pending(pixels), delay))
+                        .collect();
                     Picture::Read {
-                        own: decoded.own,
-                        size: decoded.size,
-                        drawing: decoded.drawing,
+                        own,
+                        size,
+                        drawing,
                         frames,
                     }
                 }
@@ -179,6 +220,7 @@ impl Frame {
         let current = self.current() == Some(path.as_path());
         self.pictures.insert(path, picture);
         if current {
+            self.ensure_current_frame_uploaded();
             self.fit();
             self.tick();
             self.read_larger();
@@ -204,11 +246,10 @@ impl Frame {
         }
         let uploaded = match read {
             Ok(decoded) => {
-                let next = self
-                    .images(&decoded)
-                    .into_iter()
-                    .next()
-                    .and_then(|(image, _)| image);
+                let next = decoded
+                    .frames
+                    .first()
+                    .and_then(|(pixels, _)| self.upload_frame(decoded.size, pixels));
                 (self.display.is_none() || next.is_some()).then_some(next)
             }
             Err(error) => {

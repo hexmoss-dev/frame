@@ -4,7 +4,7 @@ use meridian_toolkit::{
 
 use crate::zoom::Zoom;
 
-use super::{DropState, Frame, WindowMode};
+use super::{DropState, Frame, REST, WindowMode};
 
 /// How far a whole picture is dragged aside to go on to the one beside it.
 const TURN: f32 = 80.0;
@@ -206,6 +206,7 @@ impl Frame {
             } else {
                 self.resting = false;
                 self.rest = None;
+                self.last_activity = None;
             }
         }
         fullscreen_changed
@@ -252,13 +253,31 @@ impl Frame {
         } else {
             self.resting = false;
             self.rest = None;
+            self.last_activity = None;
         }
     }
 
     pub(super) fn rested(&mut self, moves: u64) -> bool {
+        if moves != self.moves {
+            return false;
+        }
+        self.rest = None;
+        if !self.fullscreen.get() {
+            let was_resting = self.resting;
+            self.resting = false;
+            return self.resting != was_resting;
+        }
+        if let Some(at) = self.last_activity {
+            let elapsed = at.elapsed();
+            if elapsed < REST {
+                self.moves += 1;
+                self.arm_rest(REST.saturating_sub(elapsed));
+                return false;
+            }
+        }
         let was_resting = self.resting;
         let on_toolbar = self.pointer.is_some_and(|(_, y)| y < TOOLBAR);
-        self.resting = moves == self.moves && self.fullscreen.get() && !on_toolbar;
+        self.resting = !on_toolbar;
         self.resting != was_resting
     }
 
@@ -268,6 +287,7 @@ impl Frame {
             self.wake();
         } else if self.fullscreen.get() {
             self.resting = true;
+            self.rest = None;
         }
         self.resting != was_resting
     }

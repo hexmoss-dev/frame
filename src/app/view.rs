@@ -1,4 +1,9 @@
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::{cell::Cell, rc::Rc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use meridian_toolkit::{paint, prelude::*, style};
 
@@ -19,6 +24,56 @@ const DETAILS_ROWS: f32 = 10.0;
 /// Concentric inset for the drag-and-drop halo inside the window frame.
 const DROP_HALO_INSET: f32 = 8.0;
 const DROP_HALO_SQUARE_RADIUS: f32 = 10.0;
+
+#[derive(Clone)]
+enum DetailsPanelKey {
+    Closed,
+    Open {
+        path: PathBuf,
+        own: Option<(u32, u32)>,
+        details: Option<Arc<details::Details>>,
+        details_rev: u64,
+        clock_24h: bool,
+        density: meridian_toolkit::style::Density,
+        #[cfg(test)]
+        builds: Rc<Cell<usize>>,
+    },
+}
+
+impl PartialEq for DetailsPanelKey {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Closed, Self::Closed) => true,
+            (
+                Self::Open {
+                    path: a_path,
+                    own: a_own,
+                    details_rev: a_rev,
+                    clock_24h: a_clock,
+                    density: a_density,
+                    ..
+                },
+                Self::Open {
+                    path: b_path,
+                    own: b_own,
+                    details_rev: b_rev,
+                    clock_24h: b_clock,
+                    density: b_density,
+                    ..
+                },
+            ) => {
+                a_path == b_path
+                    && a_own == b_own
+                    && a_rev == b_rev
+                    && a_clock == b_clock
+                    && a_density == b_density
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Eq for DetailsPanelKey {}
 
 impl Frame {
     pub(super) fn picture_room(&self, cx: &Context, resting: bool) -> View<Message> {
@@ -328,7 +383,7 @@ impl Frame {
                     .and_then(|larger| larger.image.as_ref());
                 let frame = edit_image
                     .or(larger)
-                    .or_else(|| frames[self.played % frames.len()].0.as_ref());
+                    .or_else(|| frames[self.played % frames.len()].0.image());
                 self.picture(path, frame)
             }
         }
@@ -372,65 +427,110 @@ impl Frame {
 
     /// What is known of the picture at `path`: what it shows, of its file,
     /// and of the camera it was taken with.
-    pub(super) fn details_panel(&self, path: &Path, clock_24h: bool) -> View<Message> {
-        let mut file = Vec::new();
-        if let Some(Picture::Read { own, .. }) = self.pictures.get(path) {
-            file.push(detail(
-                tr!("detail-dimensions"),
-                tr!("detail-dimensions-value", width = own.0, height = own.1),
-            ));
-        }
-        let mut camera = Vec::new();
-        if let Some((_, details)) = self.details.as_ref().filter(|(read, _)| read == path) {
-            file.extend(
-                (details.bytes).map(|bytes| detail(tr!("detail-size"), details::size(bytes))),
-            );
-            file.extend(
-                (details.modified)
-                    .map(|at| detail(tr!("detail-modified"), details::written(at, clock_24h))),
-            );
-            camera.extend(
-                (details.taken)
-                    .map(|at| detail(tr!("detail-taken"), details::written(at, clock_24h))),
-            );
-            camera.extend(
-                (details.camera.clone()).map(|camera| detail(tr!("detail-camera"), camera)),
-            );
-            camera.extend((details.lens.clone()).map(|lens| detail(tr!("detail-lens"), lens)));
-            camera.extend(
-                (details.exposure.clone()).map(|exposure| detail(tr!("detail-exposure"), exposure)),
-            );
-        }
-        let folder = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        file.push(detail(
-            tr!("detail-folder"),
-            details::folder_display(folder),
-        ));
-        let content = col![
-            label(name(path))
-                .font(Font::HEADING)
-                .wrap()
-                .selectable()
-                .align(Align::Start, Align::Center),
-            divider(),
-            column(file)
-                .spacing(DETAILS_ROWS)
-                .align(Align::Fill, Align::Start),
-            ..(!camera.is_empty()).then(divider),
-            ..(!camera.is_empty()).then(|| {
-                column(camera)
-                    .spacing(DETAILS_ROWS)
-                    .align(Align::Fill, Align::Start)
-            }),
-        ]
-        .spacing(DETAILS_GROUPS)
-        .align(Align::Fill, Align::Start)
-        .margin(Insets::all(DETAILS_SIDES));
-        scroll(Axis::Down, content).expand().into()
+    pub(super) fn details_panel(&self, path: &Path, cx: &Context) -> View<Message> {
+        let key = if self.details_open {
+            let own = match self.pictures.get(path) {
+                Some(Picture::Read { own, .. }) => Some(*own),
+                _ => None,
+            };
+            let details = self
+                .details
+                .as_ref()
+                .filter(|(read, _)| read == path)
+                .map(|(_, details)| Arc::clone(details));
+            DetailsPanelKey::Open {
+                path: path.to_path_buf(),
+                own,
+                details,
+                details_rev: self.details_rev,
+                clock_24h: cx.clock_24h(),
+                density: cx.style().density,
+                #[cfg(test)]
+                builds: Rc::clone(&self.details_builds),
+            }
+        } else {
+            DetailsPanelKey::Closed
+        };
+        memo(key, render_details_panel)
     }
+}
+
+fn render_details_panel(key: &DetailsPanelKey) -> View<Message> {
+    let DetailsPanelKey::Open {
+        path,
+        own,
+        details,
+        clock_24h,
+        #[cfg(test)]
+        builds,
+        ..
+    } = key
+    else {
+        return empty();
+    };
+    #[cfg(test)]
+    builds.set(builds.get() + 1);
+    build_details_panel(path, *own, details.as_deref(), *clock_24h)
+}
+
+fn build_details_panel(
+    path: &Path,
+    own: Option<(u32, u32)>,
+    details: Option<&details::Details>,
+    clock_24h: bool,
+) -> View<Message> {
+    let mut file = Vec::new();
+    if let Some(own) = own {
+        file.push(detail(
+            tr!("detail-dimensions"),
+            tr!("detail-dimensions-value", width = own.0, height = own.1),
+        ));
+    }
+    let mut camera = Vec::new();
+    if let Some(details) = details {
+        file.extend((details.bytes).map(|bytes| detail(tr!("detail-size"), details::size(bytes))));
+        file.extend(
+            (details.modified)
+                .map(|at| detail(tr!("detail-modified"), details::written(at, clock_24h))),
+        );
+        camera.extend(
+            (details.taken).map(|at| detail(tr!("detail-taken"), details::written(at, clock_24h))),
+        );
+        camera.extend((details.camera.clone()).map(|camera| detail(tr!("detail-camera"), camera)));
+        camera.extend((details.lens.clone()).map(|lens| detail(tr!("detail-lens"), lens)));
+        camera.extend(
+            (details.exposure.clone()).map(|exposure| detail(tr!("detail-exposure"), exposure)),
+        );
+    }
+    let folder = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    file.push(detail(
+        tr!("detail-folder"),
+        details::folder_display(folder),
+    ));
+    let content = col![
+        label(name(path))
+            .font(Font::HEADING)
+            .wrap()
+            .selectable()
+            .align(Align::Start, Align::Center),
+        divider(),
+        column(file)
+            .spacing(DETAILS_ROWS)
+            .align(Align::Fill, Align::Start),
+        ..(!camera.is_empty()).then(divider),
+        ..(!camera.is_empty()).then(|| {
+            column(camera)
+                .spacing(DETAILS_ROWS)
+                .align(Align::Fill, Align::Start)
+        }),
+    ]
+    .spacing(DETAILS_GROUPS)
+    .align(Align::Fill, Align::Start)
+    .margin(Insets::all(DETAILS_SIDES));
+    scroll(Axis::Down, content).expand().into()
 }
 
 /// `value` under its `title`, as the details show it.
