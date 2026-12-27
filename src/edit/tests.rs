@@ -244,3 +244,31 @@ fn checked_pixel_byte_len_rejects_dimension_overflow() {
         600
     );
 }
+
+#[test]
+fn single_pass_premultiplied_white_composite_matches_straight_blend() {
+    let mut straight_rgba = Vec::with_capacity(256 * 4);
+    for alpha in 0..=255_u8 {
+        straight_rgba.extend_from_slice(&[200, 110, 45, alpha]);
+    }
+    let pixels = Pixels::from_straight_rgba(256, 1, &straight_rgba).expect("valid pixels");
+    let fast = super::encode::premultiplied_argb_to_white_rgb(&pixels).expect("fast rgb");
+
+    let straight = pixels.straight();
+    let mut reference = Vec::with_capacity(256 * 3);
+    for rgba in straight.as_chunks::<4>().0 {
+        let [red, green, blue, alpha] = *rgba;
+        let a = u16::from(alpha);
+        let inv = 255 - a;
+        let blend = |c: u8| ((u16::from(c) * a + 255 * inv + 127) / 255) as u8;
+        reference.extend_from_slice(&[blend(red), blend(green), blend(blue)]);
+    }
+
+    assert_eq!(fast.len(), reference.len());
+    for (idx, (&got, &expected)) in fast.iter().zip(reference.iter()).enumerate() {
+        assert!(
+            got.abs_diff(expected) <= 1,
+            "channel mismatch at byte {idx}: got {got}, expected {expected}"
+        );
+    }
+}

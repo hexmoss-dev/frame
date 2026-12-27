@@ -147,28 +147,55 @@ pub(crate) fn checked_pixel_byte_len(
         .ok_or_else(|| EditFileError::Encode("image dimensions overflow".to_owned()))
 }
 
-fn encode_jpeg(pixels: &Pixels) -> Result<Vec<u8>, EditFileError> {
-    let straight = pixels.straight();
-    let expected = checked_pixel_byte_len(pixels.width, pixels.height, 4)?;
-    if straight.len() != expected {
+pub(super) fn premultiplied_argb_to_white_rgb(pixels: &Pixels) -> Result<Vec<u8>, EditFileError> {
+    let width = usize::try_from(pixels.width)
+        .map_err(|_| EditFileError::Encode("image width overflow".to_owned()))?;
+    let height = usize::try_from(pixels.height)
+        .map_err(|_| EditFileError::Encode("image height overflow".to_owned()))?;
+    let stride = usize::try_from(pixels.stride)
+        .map_err(|_| EditFileError::Encode("image stride overflow".to_owned()))?;
+    let row_bytes = width
+        .checked_mul(4)
+        .ok_or_else(|| EditFileError::Encode("row byte size overflow".to_owned()))?;
+    if stride < row_bytes {
+        return Err(EditFileError::Encode(
+            "pixel buffer stride smaller than row".to_owned(),
+        ));
+    }
+    let min_bytes = height
+        .checked_sub(1)
+        .and_then(|rows| rows.checked_mul(stride))
+        .and_then(|prefix| prefix.checked_add(row_bytes))
+        .ok_or_else(|| EditFileError::Encode("pixel buffer size overflow".to_owned()))?;
+    if pixels.bytes.len() < min_bytes {
         return Err(EditFileError::Encode(
             "pixel buffer size mismatch".to_owned(),
         ));
     }
     let rgb_len = checked_pixel_byte_len(pixels.width, pixels.height, 3)?;
     let mut rgb = Vec::with_capacity(rgb_len);
-    for rgba in straight.as_chunks::<4>().0 {
-        let [red, green, blue, alpha] = *rgba;
-        if alpha == 255 {
-            rgb.extend_from_slice(&[red, green, blue]);
-        } else {
-            // Composite transparency over white for opaque JPEG output.
-            let a = u16::from(alpha);
-            let inv = 255 - a;
-            let blend = |c: u8| ((u16::from(c) * a + 255 * inv + 127) / 255) as u8;
-            rgb.extend_from_slice(&[blend(red), blend(green), blend(blue)]);
+    for line in pixels.bytes.chunks(stride).take(height) {
+        for pixel in line.as_chunks::<4>().0.iter().take(width) {
+            let [alpha, red, green, blue] =
+                u32::from_ne_bytes([pixel[0], pixel[1], pixel[2], pixel[3]]).to_be_bytes();
+            if alpha == 255 {
+                rgb.extend_from_slice(&[red, green, blue]);
+            } else {
+                // Composite premultiplied ARGB over opaque white in one pass.
+                let inv = 255 - alpha;
+                rgb.extend_from_slice(&[
+                    red.saturating_add(inv),
+                    green.saturating_add(inv),
+                    blue.saturating_add(inv),
+                ]);
+            }
         }
     }
+    Ok(rgb)
+}
+
+fn encode_jpeg(pixels: &Pixels) -> Result<Vec<u8>, EditFileError> {
+    let rgb = premultiplied_argb_to_white_rgb(pixels)?;
     let mut out = Vec::new();
     let mut encoder = JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY);
     encoder
