@@ -822,7 +822,7 @@ fn failed_read_whole_does_not_lock_out_retry() {
             own: (2400, 1800),
             size: (800, 600),
             drawing: false,
-            frames: vec![(None, std::time::Duration::ZERO)],
+            frames: vec![(super::FrameSlot::Uploaded(None), std::time::Duration::ZERO)],
         },
     );
     unit.fit();
@@ -874,7 +874,7 @@ fn stale_read_and_details_responses_are_ignored() {
             own: (40, 30),
             size: (40, 30),
             drawing: false,
-            frames: vec![(None, std::time::Duration::ZERO)],
+            frames: vec![(super::FrameSlot::Uploaded(None), std::time::Duration::ZERO)],
         },
     );
 
@@ -942,7 +942,7 @@ fn trash_and_turn_mutations_serialize_and_distinguish_flip_errors() {
             own: (40, 30),
             size: (40, 30),
             drawing: false,
-            frames: vec![(None, std::time::Duration::ZERO)],
+            frames: vec![(super::FrameSlot::Uploaded(None), std::time::Duration::ZERO)],
         },
     );
     unit.turning = Some((path.clone(), Turn::Clockwise));
@@ -1288,4 +1288,106 @@ fn target_drawn_side_clamps_zoom_requests_to_largest_without_overflow() {
     assert_eq!(super::decode::target_drawn_side(f32::INFINITY), 512);
     assert_eq!(super::decode::target_drawn_side(f32::NAN), 512);
     assert_eq!(super::decode::target_drawn_side(600.0), 1024);
+}
+
+#[test]
+fn rapid_fullscreen_pointer_motion_coalesces_rest_timer() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "a.png", (40, 30)));
+    let mut state = meridian_toolkit::WindowState::default();
+    state.fullscreen = true;
+    frame.set_window_state(state);
+
+    let before = frame.with(|app| app.rest_timers_armed);
+    assert_eq!(before, 1);
+    for step in 0..100_u16 {
+        frame.send(Message::Pointed(Some((100.0 + f32::from(step), 200.0))));
+    }
+    assert_eq!(
+        frame.with(|app| app.rest_timers_armed),
+        1,
+        "rapid pointer moves must reuse the active rest timer"
+    );
+}
+
+#[test]
+fn details_panel_memo_skips_rebuilds_while_closed_and_on_zoom() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut frame = opened(&png(folder.path(), "memo.png", (400, 300)));
+    assert_eq!(
+        frame.with(|app| app.details_builds.get()),
+        0,
+        "closed details panel must not build"
+    );
+    frame.send(Message::ZoomBy(1.5));
+    frame.send(Message::Pointed(Some((120.0, 120.0))));
+    assert_eq!(frame.with(|app| app.details_builds.get()), 0);
+
+    frame.send(Message::Details);
+    frame.run_until("details loaded", |driver| {
+        driver.with(|app| app.details.is_some())
+    });
+    let after_open = frame.with(|app| app.details_builds.get());
+    assert!(after_open >= 1);
+
+    for _ in 0..5 {
+        frame.send(Message::ZoomBy(1.1));
+        frame.send(Message::Pointed(Some((150.0, 150.0))));
+    }
+    assert_eq!(
+        frame.with(|app| app.details_builds.get()),
+        after_open,
+        "zoom and pointer updates must hit the details memo cache"
+    );
+}
+
+#[test]
+fn animated_frames_upload_lazily_only_when_displayed() {
+    use image::{Delay, Frame as Moving, Rgba, RgbaImage, codecs::gif::GifEncoder};
+
+    let folder = tempfile::tempdir().unwrap();
+    let static_path = png(folder.path(), "a-static.png", (16, 16));
+    let gif_path = folder.path().join("b-moving.gif");
+    let mut encoder = GifEncoder::new(std::fs::File::create(&gif_path).unwrap());
+    for color in [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]] {
+        encoder
+            .encode_frame(Moving::from_parts(
+                RgbaImage::from_pixel(8, 8, Rgba(color)),
+                0,
+                0,
+                Delay::from_numer_denom_ms(200, 1),
+            ))
+            .unwrap();
+    }
+    drop(encoder);
+
+    let mut frame = opened(&static_path);
+    frame.run_until("neighbor gif prefetched", |driver| {
+        driver.with(|app| matches!(app.pictures.get(&gif_path), Some(Picture::Read { .. })))
+    });
+    let pending_while_neighbor = frame.with(|app| match app.pictures.get(&gif_path) {
+        Some(Picture::Read { frames, .. }) => frames
+            .iter()
+            .filter(|(slot, _)| matches!(slot, super::FrameSlot::Pending(_)))
+            .count(),
+        _ => 0,
+    });
+    assert_eq!(
+        pending_while_neighbor, 3,
+        "off-screen neighbor animation must keep all frames pending"
+    );
+
+    frame.send(Message::Step(1));
+    let uploaded_after_step = frame.with(|app| match app.pictures.get(&gif_path) {
+        Some(Picture::Read { frames, .. }) => frames
+            .iter()
+            .map(|(slot, _)| matches!(slot, super::FrameSlot::Uploaded(_)))
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    });
+    assert_eq!(
+        uploaded_after_step,
+        vec![true, false, false],
+        "stepping to animation must upload only frame 0 initially"
+    );
 }

@@ -9,13 +9,15 @@ mod edit_tests;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use std::rc::Rc;
 use std::{
     cell::Cell,
     collections::{HashMap, HashSet, VecDeque},
     fmt,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use meridian_toolkit::{
@@ -219,6 +221,20 @@ pub enum Message {
     EditConfirmSaveCopy,
 }
 
+enum FrameSlot {
+    Pending(Vec<u8>),
+    Uploaded(Option<Image>),
+}
+
+impl FrameSlot {
+    fn image(&self) -> Option<&Image> {
+        match self {
+            Self::Pending(_) => None,
+            Self::Uploaded(image) => image.as_ref(),
+        }
+    }
+}
+
 /// A picture read to show: its own size, the size it was read at, and its
 /// frames, each with how long it shows.
 enum Picture {
@@ -226,7 +242,7 @@ enum Picture {
         own: (u32, u32),
         size: (u32, u32),
         drawing: bool,
-        frames: Vec<(Option<Image>, Duration)>,
+        frames: Vec<(FrameSlot, Duration)>,
     },
     Unreadable(UnreadableReason),
 }
@@ -297,7 +313,10 @@ pub(crate) struct Frame {
     /// rest.
     resting: bool,
     moves: u64,
+    last_activity: Option<Instant>,
     rest: Option<Timer>,
+    #[cfg(test)]
+    rest_timers_armed: usize,
     /// Whether an accepted file drag is currently hovering over the room.
     drop_state: DropState,
     /// Whether the window is currently suspended by the compositor.
@@ -305,8 +324,11 @@ pub(crate) struct Frame {
     /// Whether the details are shown, and those of the picture shown,
     /// read only while they are.
     details_open: bool,
-    details: Option<(PathBuf, Details)>,
+    details: Option<(PathBuf, Arc<Details>)>,
+    details_rev: u64,
     detailing: Option<(u64, Task)>,
+    #[cfg(test)]
+    details_builds: Rc<Cell<usize>>,
     /// The apps pictures can be opened in, once read, and those for the
     /// picture shown.
     catalog: Option<Arc<Catalog>>,
@@ -358,12 +380,18 @@ impl Frame {
             listing: None,
             resting: false,
             moves: 0,
+            last_activity: None,
             rest: None,
+            #[cfg(test)]
+            rest_timers_armed: 0,
             drop_state: DropState::Idle,
             suspended: Cell::new(false),
             details_open: false,
             details: None,
+            details_rev: 0,
             detailing: None,
+            #[cfg(test)]
+            details_builds: Rc::new(Cell::new(0)),
             catalog: None,
             cataloguing: Some(cataloguing),
             openers: Vec::new(),
@@ -384,8 +412,19 @@ impl Frame {
     /// Brings the toolbar and the pointer back until the pointer rests.
     fn wake(&mut self) {
         self.resting = false;
-        self.moves += 1;
-        self.rest = Some(self.sender.after(REST, Message::Rested(self.moves)));
+        self.last_activity = Some(Instant::now());
+        if self.rest.is_none() {
+            self.moves += 1;
+            self.arm_rest(REST);
+        }
+    }
+
+    pub(super) fn arm_rest(&mut self, delay: Duration) {
+        #[cfg(test)]
+        {
+            self.rest_timers_armed += 1;
+        }
+        self.rest = Some(self.sender.after(delay, Message::Rested(self.moves)));
     }
 
     fn current(&self) -> Option<&Path> {
@@ -450,6 +489,7 @@ impl Frame {
         for path in kept {
             self.read(path);
         }
+        self.ensure_current_frame_uploaded();
         self.fit();
         self.tick();
         self.detailing = None;
@@ -552,6 +592,7 @@ impl Frame {
             Message::Tick(shown) => {
                 if shown == self.shown {
                     self.played += 1;
+                    self.ensure_current_frame_uploaded();
                     self.tick();
                 } else {
                     return false;
@@ -685,7 +726,7 @@ impl App for Frame {
         }
         let body = match self.current() {
             Some(path) => body
-                .info(self.details_panel(path, cx.clock_24h()))
+                .info(self.details_panel(path, cx))
                 .info_open(self.details_open, Message::Details),
             None => body,
         };
