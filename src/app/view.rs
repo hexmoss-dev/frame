@@ -129,6 +129,7 @@ impl Frame {
     }
 
     fn edit_page(&self, cx: &Context, edit: &EditSession) -> Page<Message> {
+        let idle = edit.exporting.is_none();
         let mut page = Page::new(self.picture_room(cx, false))
             .key("picture")
             .under_toolbar()
@@ -137,15 +138,24 @@ impl Frame {
             .action(
                 icon_button("edit-copy-symbolic", tr!("action-copy"))
                     .tooltip(tr!("edit-tooltip-copy"))
+                    .enabled(idle)
                     .on_press(Message::EditCopy),
             )
-            .action(button(tr!("action-save-copy")).on_press(Message::EditSaveCopy))
+            .action(
+                button(tr!("action-save-copy"))
+                    .enabled(idle)
+                    .on_press(Message::EditSaveCopy),
+            )
             .bottom_bar(edit::view::edit_pill(edit));
         if let Some(subtitle) = edit::view::crop_subtitle(edit) {
             page = page.subtitle(subtitle);
         }
         if edit.can_overwrite {
-            page = page.action(button(tr!("action-save")).on_press(Message::EditSave));
+            page = page.action(
+                button(tr!("action-save"))
+                    .enabled(idle)
+                    .on_press(Message::EditSave),
+            );
         }
         page = page.action(
             button(tr!("action-done"))
@@ -232,12 +242,13 @@ impl Frame {
     /// The window menu's own sections.
     pub(super) fn menu(&self) -> Vec<Vec<MenuItem<Message>>> {
         if let Some(edit) = &self.edit {
+            let idle = edit.exporting.is_none();
             let mut section = vec![
-                MenuItem::new(tr!("action-copy"), Message::EditCopy),
-                MenuItem::new(tr!("action-save-copy"), Message::EditSaveCopy),
+                MenuItem::new(tr!("action-copy"), Message::EditCopy).enabled(idle),
+                MenuItem::new(tr!("action-save-copy"), Message::EditSaveCopy).enabled(idle),
             ];
             if edit.can_overwrite {
-                section.push(MenuItem::new(tr!("action-save"), Message::EditSave));
+                section.push(MenuItem::new(tr!("action-save"), Message::EditSave).enabled(idle));
             }
             return vec![section];
         }

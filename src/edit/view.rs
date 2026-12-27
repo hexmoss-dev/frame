@@ -42,16 +42,18 @@ pub fn edit_pill(edit: &EditSession) -> View<Message> {
     items.push(separator());
     push_history_buttons(edit, &mut items);
 
-    let bar = floating_surface(
+    let strip = scroll(
+        Axis::Across,
         row(items)
             .spacing(PILL_SPACING)
             .align(Align::Center, Align::Center),
-        Insets::all(PILL_PADDING),
     )
-    .radius(meridian_toolkit::style::control_radius(PILL_HEIGHT))
-    .role(Role::Group)
-    .accessible_name(tr!("action-edit"))
-    .key("quick-edit-pill");
+    .hide_scrollbar();
+    let bar = floating_surface(strip, Insets::all(PILL_PADDING))
+        .radius(meridian_toolkit::style::control_radius(PILL_HEIGHT))
+        .role(Role::Group)
+        .accessible_name(tr!("action-edit"))
+        .key("quick-edit-pill");
 
     bar.align(Align::Center, Align::End)
         .margin(Insets {
@@ -210,7 +212,7 @@ pub fn text_popover(writing: &WritingText, (x, y): (f32, f32)) -> View<Message> 
     )
 }
 
-/// Modal unsaved-changes confirmation alert shown when cancelling or finishing
+/// Modal unsaved-changes confirmation alert shown when canceling or finishing
 /// with dirty edits.
 pub fn unsaved_dialog(edit: &EditSession) -> View<Message> {
     let actions = col![
