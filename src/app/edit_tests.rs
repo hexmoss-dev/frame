@@ -645,3 +645,69 @@ fn quick_edit_guards_concurrent_exports_while_export_is_in_flight() {
         "active export task must remain intact"
     );
 }
+
+#[test]
+fn quick_edit_pill_fits_narrow_window_width() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = png(dir.path(), "narrow.png", (160, 100), [80, 120, 160, 255]);
+    let mut frame = opened(&path);
+    frame.shortcut("e");
+    wait_edit_loaded(&mut frame);
+    frame.shortcut("c");
+
+    frame.resize(420.0, 640.0);
+    let pill = frame
+        .drawn_background_of_key("quick-edit-pill")
+        .expect("quick-edit pill drawn")
+        .rect;
+    assert!(
+        pill.x >= 0.0 && pill.x + pill.width <= 420.0 + 0.5,
+        "quick-edit pill overflows 420 px viewport: {pill:?}"
+    );
+    let crop = frame
+        .drawn_background_of_key("edit-crop")
+        .expect("crop button drawn")
+        .rect;
+    assert!(
+        crop.x >= pill.x - 0.5,
+        "first pill tool overflows left edge at 420 px: crop={crop:?}, pill={pill:?}"
+    );
+}
+
+#[test]
+fn quick_edit_disables_export_actions_while_exporting() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("noisy.png");
+    let img = image::RgbaImage::from_fn(512, 512, |x, y| {
+        image::Rgba([
+            ((x * 37 + y * 17) % 256) as u8,
+            ((x * 13 + y * 53) % 256) as u8,
+            ((x * 29 + y * 7) % 256) as u8,
+            255,
+        ])
+    });
+    img.save(&path).expect("save png");
+
+    let mut frame = opened(&path);
+    frame.shortcut("e");
+    wait_edit_loaded(&mut frame);
+
+    frame.send(Message::EditCopy);
+    assert!(
+        frame.with(|app| app.edit.as_ref().is_some_and(|e| e.exporting.is_some())),
+        "export task must be in flight immediately after EditCopy"
+    );
+    for label in ["Copy", "Save a Copy", "Save"] {
+        assert!(frame.shows(label), "{label} button should stay visible");
+        let pressed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            frame.press(label);
+        }));
+        assert!(
+            pressed.is_err(),
+            "{label} button must be disabled while an export is in flight"
+        );
+    }
+    frame.run_until("export completes", |driver| {
+        driver.with(|app| app.edit.as_ref().is_some_and(|e| e.exporting.is_none()))
+    });
+}
