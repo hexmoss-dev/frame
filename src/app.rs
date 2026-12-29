@@ -2,6 +2,7 @@ mod actions;
 mod decode;
 mod edit;
 mod input;
+mod menu_bar;
 mod view;
 
 #[cfg(test)]
@@ -633,7 +634,8 @@ impl Frame {
         };
         let mut body = Body::page(self.page(cx, false))
             .window_title(tr!("window-title", name = name(&edit.path)))
-            .menu(self.menu())
+            .menu(menu_bar::quick_menu(self))
+            .menu_bar(menu_bar::build_edit(edit))
             .on_window_change(Message::WindowChanged)
             .shortcuts(self.shortcuts())
             .shortcut("<Control>z", Message::EditUndo)
@@ -697,7 +699,8 @@ impl App for Frame {
         );
         let mut body = Body::page(self.page(cx, resting))
             .window_title(window_title)
-            .menu(self.menu())
+            .menu(menu_bar::quick_menu(self))
+            .menu_bar(menu_bar::build(self, fullscreen))
             .on_window_change(Message::WindowChanged)
             .shortcuts(self.shortcuts())
             .shortcut("<Control>o", Message::Choose)

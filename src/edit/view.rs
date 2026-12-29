@@ -354,7 +354,7 @@ fn tooltip_key(label: String, key: &str) -> String {
     tr!("edit-tooltip-key", label = label, key = key)
 }
 
-fn brush_meta(brush: Brush) -> (String, &'static str) {
+pub(crate) fn brush_meta(brush: Brush) -> (String, &'static str) {
     match brush {
         Brush::Pen => (tr!("edit-tool-pen"), "P"),
         Brush::Highlighter => (tr!("edit-tool-highlighter"), "H"),
@@ -366,7 +366,7 @@ fn brush_meta(brush: Brush) -> (String, &'static str) {
     }
 }
 
-fn color_label(color_name: &str) -> String {
+pub(crate) fn color_label(color_name: &str) -> String {
     match color_name {
         "red" => tr!("edit-color-red"),
         "yellow" => tr!("edit-color-yellow"),
@@ -376,7 +376,7 @@ fn color_label(color_name: &str) -> String {
     }
 }
 
-fn size_label(size: Size) -> String {
+pub(crate) fn size_label(size: Size) -> String {
     match size {
         Size::Small => tr!("edit-size-small"),
         Size::Medium => tr!("edit-size-medium"),

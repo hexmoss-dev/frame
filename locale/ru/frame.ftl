@@ -16,6 +16,15 @@ filter-jpeg = Изображение JPEG
 
 menu-open = Открыть…
 menu-open-with = Открыть с помощью
+menu-file = Файл
+menu-edit = Правка
+menu-view = Вид
+menu-go = Переход
+menu-tools = Инструменты
+menu-details = Подробности
+menu-quick-edit = Быстрое редактирование
+menu-color = Цвет
+menu-size = Размер
 
 action-previous-picture = Предыдущее изображение
 action-next-picture = Следующее изображение
