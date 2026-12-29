@@ -5,7 +5,7 @@ use meridian_toolkit::testing::AppDriver;
 use super::{ActionError, Frame, Message, Picture, ReadFailure, UnreadableReason};
 
 /// A PNG `width` by `height` of one color, named `name` in `folder`.
-fn png(folder: &Path, name: &str, (width, height): (u32, u32)) -> PathBuf {
+pub(super) fn png(folder: &Path, name: &str, (width, height): (u32, u32)) -> PathBuf {
     let path = folder.join(name);
     image::RgbaImage::from_pixel(width, height, image::Rgba([40, 120, 200, 255]))
         .save(&path)
@@ -13,9 +13,8 @@ fn png(folder: &Path, name: &str, (width, height): (u32, u32)) -> PathBuf {
     path
 }
 
-/// Frame opened on `path`, once the picture shown is read.
-fn opened(path: &Path) -> AppDriver<Frame> {
-    let mut frame = AppDriver::new(|sender| Frame::new(sender, None));
+/// Drives an existing `frame` to open `path` and waits until the picture is read.
+pub(super) fn opened_with(mut frame: AppDriver<Frame>, path: &Path) -> AppDriver<Frame> {
     frame.send(Message::Open(path.to_owned()));
     frame.run_until("the picture read", |frame| {
         frame.with(|frame| {
@@ -26,6 +25,11 @@ fn opened(path: &Path) -> AppDriver<Frame> {
         })
     });
     frame
+}
+
+/// Frame opened on `path`, once the picture shown is read.
+fn opened(path: &Path) -> AppDriver<Frame> {
+    opened_with(AppDriver::new(|sender| Frame::new(sender, None)), path)
 }
 
 fn zoom_scale(frame: &AppDriver<Frame>) -> f32 {

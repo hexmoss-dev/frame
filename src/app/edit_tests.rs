@@ -37,7 +37,7 @@ fn opened(path: &Path) -> AppDriver<Frame> {
     frame
 }
 
-fn wait_edit_loaded(frame: &mut AppDriver<Frame>) {
+pub(super) fn wait_edit_loaded(frame: &mut AppDriver<Frame>) {
     frame.run_until("edit source pixels loaded", |driver| {
         driver.with(|app| {
             app.edit

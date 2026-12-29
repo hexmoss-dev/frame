@@ -21,7 +21,7 @@ Supported formats are PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL, and SVG, pl
 
 ## Details sidebar
 
-Press `F8` or choose Show Details from the window menu to open the details sidebar. It shows pixel dimensions, file size, modification date, folder, and EXIF metadata (capture date, camera, lens, and exposure). Metadata is read from disk only while the sidebar is open.
+Press `F8` or choose Details from the View menu to open the details sidebar. It shows pixel dimensions, file size, modification date, folder, and EXIF metadata (capture date, camera, lens, and exposure). Metadata is read from disk only while the sidebar is open.
 
 ## Editing and file actions
 
@@ -29,7 +29,7 @@ Press `F8` or choose Show Details from the window menu to open the details sideb
 - Rotate Left (`Ctrl+Shift+R`), Rotate Right (`Ctrl+R`), Flip Horizontally, and Flip Vertically update JPEG, PNG, and TIFF files by writing the EXIF orientation tag without re-encoding pixels. For HEIC and AVIF files, Frame updates container transform properties along with the thumbnail, alpha plane, and EXIF orientation.
 - Move to Trash (`Delete`) sends the current picture to the trash and advances to the next picture in the folder. Click Undo in the toast notification to restore it.
 - Copy (`Ctrl+C`) places the current file URI on the clipboard.
-- Open With in the window menu lists other installed applications that handle the picture's MIME type, with user-preferred applications first.
+- Open With in the File menu lists other installed applications that handle the picture's MIME type, with user-preferred applications first.
 - Set as Wallpaper sends the current picture through the desktop wallpaper portal.
 
 ## Keyboard shortcuts

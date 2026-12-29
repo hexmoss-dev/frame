@@ -28,13 +28,24 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .init();
+    Program::new(ID)
+        .name(tr!("app-title"))
+        .size(960, 680)
+        .min_size(360, 300)
+        .about(app_about())
+        .on_open(open_targets)
+        .run_on(|sender, display| Frame::new(sender, Some(display.clone())))
+}
+
+pub(crate) fn app_about() -> About {
     let translators = tr!("translator-credits");
     let translators = if translators == "translator-credits" {
         String::new()
     } else {
         translators
     };
-    let about = About::default()
+    About::default()
+        .name(tr!("app-title"))
         .icon(ID)
         .version(env!("CARGO_PKG_VERSION"))
         .website("https://github.com/hexmoss-dev/frame")
@@ -42,14 +53,7 @@ fn main() -> ExitCode {
         .license("GPL-3.0-or-later")
         .copyright("© sachesi")
         .comments(tr!("about-summary"))
-        .translators(translators);
-    Program::new(ID)
-        .name(tr!("app-title"))
-        .size(960, 680)
-        .min_size(360, 300)
-        .about(about)
-        .on_open(open_targets)
-        .run_on(|sender, display| Frame::new(sender, Some(display.clone())))
+        .translators(translators)
 }
 
 pub(crate) fn open_targets(targets: &[OpenTarget]) -> Vec<Message> {

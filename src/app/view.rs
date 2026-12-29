@@ -10,9 +10,7 @@ use meridian_toolkit::{paint, prelude::*, style};
 use crate::{
     details,
     edit::{self, EditSession},
-    folder,
-    orientation::Turn,
-    tr,
+    folder, tr,
 };
 
 use super::{DropState, Frame, Message, Picture, UnreadableReason, name};
@@ -292,65 +290,6 @@ impl Frame {
             title: "Frame".to_owned(),
             shortcuts: items,
         }]
-    }
-
-    /// The window menu's own sections.
-    pub(super) fn menu(&self) -> Vec<Vec<MenuItem<Message>>> {
-        if let Some(edit) = &self.edit {
-            let idle = edit.exporting.is_none();
-            let mut section = vec![
-                MenuItem::new(tr!("action-copy"), Message::EditCopy).enabled(idle),
-                MenuItem::new(tr!("action-save-copy"), Message::EditSaveCopy).enabled(idle),
-            ];
-            if edit.can_overwrite {
-                section.push(MenuItem::new(tr!("action-save"), Message::EditSave).enabled(idle));
-            }
-            return vec![section];
-        }
-        let mut file_section = vec![MenuItem::new(tr!("menu-open"), Message::Choose)];
-        if self.current().is_none() {
-            return vec![file_section];
-        }
-        if !self.openers.is_empty() {
-            let apps: Vec<_> = (self.openers.iter())
-                .map(|app| MenuItem::new(app.name.clone(), Message::OpenWith(app.id.clone())))
-                .collect();
-            file_section.push(MenuItem::submenu(tr!("menu-open-with"), [apps]));
-        }
-        let turnable = self.turnable();
-        let transform_section = vec![
-            MenuItem::new(tr!("action-edit"), Message::EditStart).enabled(self.is_readable()),
-            MenuItem::new(
-                tr!("action-rotate-left"),
-                Message::Turn(Turn::Anticlockwise),
-            )
-            .enabled(turnable),
-            MenuItem::new(tr!("action-rotate-right"), Message::Turn(Turn::Clockwise))
-                .enabled(turnable),
-            MenuItem::new(
-                tr!("action-flip-horizontally"),
-                Message::Turn(Turn::Horizontally),
-            )
-            .enabled(turnable),
-            MenuItem::new(
-                tr!("action-flip-vertically"),
-                Message::Turn(Turn::Vertically),
-            )
-            .enabled(turnable),
-        ];
-        let share_section = vec![
-            MenuItem::new(tr!("action-copy"), Message::Copy),
-            MenuItem::new(tr!("action-set-wallpaper"), Message::SetWallpaper)
-                .enabled(self.is_readable()),
-        ];
-        let trash_section =
-            vec![MenuItem::new(tr!("action-move-to-trash"), Message::Trash).destructive()];
-        vec![
-            file_section,
-            transform_section,
-            share_section,
-            trash_section,
-        ]
     }
 
     /// What the picture's room shows: the picture, or what stands for it.

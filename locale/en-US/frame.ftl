@@ -16,6 +16,15 @@ filter-jpeg = JPEG Image
 
 menu-open = Open…
 menu-open-with = Open With
+menu-file = File
+menu-edit = Edit
+menu-view = View
+menu-go = Go
+menu-tools = Tools
+menu-details = Details
+menu-quick-edit = Quick Edit
+menu-color = Color
+menu-size = Size
 
 action-previous-picture = Previous Picture
 action-next-picture = Next Picture
