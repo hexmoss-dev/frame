@@ -4,7 +4,7 @@
 
 Name:           frame
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.4.0
+Version:        0.4.1
 Release:        1%{?dist}
 Summary:        Look at pictures
 
@@ -108,6 +108,12 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Tue Dec 29 2026 sachesi <xsachesi@pm.me> - 0.4.1-1
+- Scroll the Quick Edit tool strip in narrow windows, disable export actions while busy, and preserve annotations during overwrite saves
+- Bound EXIF metadata reads, SVG zoom rasterization, HEIF extent parsing, and image encoding arithmetic
+- Upload animated frames lazily, skip building closed details panels, and composite JPEG exports directly
+- Build against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.10.0
+
 * Sat Dec 26 2026 sachesi <xsachesi@pm.me> - 0.4.0-1
 - Add Quick Edit mode with crop, annotation brushes, undo and redo, clipboard export, and save dialogs
 - Reject non-regular and oversized files during rotation

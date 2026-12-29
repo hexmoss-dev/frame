@@ -81,6 +81,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.4.1" date="2026-12-29">
+      <description>
+        <p>The Quick Edit tool strip scrolls horizontally in narrow windows, export buttons disable while a save or copy is running, and annotations drawn during an overwrite save stay intact. Picture details inspect files without blocking with bounded EXIF reads, zoomed SVG rasterization and HEIF metadata parsing enforce safe limits, animated frames upload on demand while JPEG export composites directly without an intermediate buffer, and Image Viewer builds against meridian-toolkit 0.10.0.</p>
+        <p xml:lang="uk">Панель інструментів швидкого редагування прокручується горизонтально у вузьких вікнах, кнопки експорту вимикаються під час збереження чи копіювання, а позначки, додані під час перезапису, зберігаються. Панель відомостей читає файли без блокування з обмеженим розбором EXIF, масштабування SVG і розбір метаданих HEIF мають безпечні межі, кадри анімації завантажуються за потреби, експорт у JPEG виконує композитинг напряму без проміжного буфера, а Переглядач зображень збирається з meridian-toolkit 0.10.0.</p>
+        <p xml:lang="ru">Панель инструментов быстрого редактирования прокручивается горизонтально в узких окнах, кнопки экспорта отключаются во время сохранения или копирования, а пометки, сделанные во время перезаписи, сохраняются. Панель сведений читает файлы без блокировки с ограниченным разбором EXIF, масштабирование SVG и разбор метаданных HEIF соблюдают безопасные пределы, кадры анимации загружаются по мере показа, экспорт в JPEG выполняет композитинг напрямую без промежуточного буфера, а Просмотрщик изображений собирается с meridian-toolkit 0.10.0.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-26">
       <description>
         <p>Image Viewer adds Quick Edit mode for cropping and annotating pictures with Pen, Highlighter, Arrow, Box, Text, Redact, and Numbered Step tools, undo and redo, clipboard export, and safe saving for static PNG and JPEG files, rejects non-regular or oversized files during rotation, and builds against meridian-toolkit 0.9.0.</p>
