@@ -656,18 +656,25 @@ fn quick_edit_pill_fits_narrow_window_width() {
     frame.shortcut("c");
 
     frame.resize(420.0, 640.0);
+    let crop = frame
+        .drawn_background_of_key("edit-crop")
+        .expect("crop button drawn")
+        .rect;
     let pill = frame
-        .drawn_background_of_key("quick-edit-pill")
+        .drawn_backgrounds()
+        .into_iter()
+        .find(|bg| {
+            bg.rect.y > 500.0
+                && bg.rect.height > crop.height
+                && bg.rect.height < 80.0
+                && bg.radii[0] > 0.0
+        })
         .expect("quick-edit pill drawn")
         .rect;
     assert!(
         pill.x >= 0.0 && pill.x + pill.width <= 420.0 + 0.5,
         "quick-edit pill overflows 420 px viewport: {pill:?}"
     );
-    let crop = frame
-        .drawn_background_of_key("edit-crop")
-        .expect("crop button drawn")
-        .rect;
     assert!(
         crop.x >= pill.x - 0.5,
         "first pill tool overflows left edge at 420 px: crop={crop:?}, pill={pill:?}"
