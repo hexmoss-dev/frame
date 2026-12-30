@@ -81,6 +81,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.5.0" date="2026-12-30">
+      <description>
+        <p>Image Viewer publishes File, Edit, View, and Go menus in viewer mode and File, Edit, Tools, and View menus in Quick Edit through the desktop global menu bar, mirrors folder navigation, rotation, crop and annotation tool selection, undo and redo, details, and fullscreen toggles, folds those menus into the window menu when no global menu host is active, and builds against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.11.0.</p>
+        <p xml:lang="uk">Переглядач зображень публікує меню «Файл», «Редагування», «Вигляд» і «Перехід» у режимі перегляду та меню «Файл», «Редагування», «Інструменти» й «Вигляд» у режимі швидкого редагування в глобальній панелі меню робочого столу, дублює навігацію текою, поворот, вибір інструментів обрізання та позначок, скасування й повторення, відомості та повноекранний режим, згортає ці меню у меню вікна за відсутності глобальної панелі меню й збирається з meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time та meridian-i18n 0.11.0.</p>
+        <p xml:lang="ru">Просмотрщик изображений публикует меню «Файл», «Правка», «Вид» и «Переход» в режиме просмотра и меню «Файл», «Правка», «Инструменты» и «Вид» в режиме быстрого редактирования в глобальной строке меню рабочего стола, отражает навигацию по папке, поворот, выбор инструментов обрезки и пометок, отмену и повтор, сведения и полноэкранный режим, сворачивает эти меню в меню окна при отсутствии глобальной панели меню и собирается с meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time и meridian-i18n 0.11.0.</p>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-12-29">
       <description>
         <p>The Quick Edit tool strip scrolls horizontally in narrow windows, export buttons disable while a save or copy is running, and annotations drawn during an overwrite save stay intact. Picture details inspect files without blocking with bounded EXIF reads, zoomed SVG rasterization and HEIF metadata parsing enforce safe limits, animated frames upload on demand while JPEG export composites directly without an intermediate buffer, and Image Viewer builds against meridian-toolkit 0.10.0.</p>

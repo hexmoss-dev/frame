@@ -4,13 +4,13 @@
 
 Name:           frame
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.4.1
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Look at pictures
 
 # Own crate: GPL-3.0-or-later.
 # Statically linked dependency breakdown is installed in LICENSE.dependencies.
-License:        (0BSD OR Apache-2.0 OR MIT) AND Apache-2.0 AND (Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT) AND (Apache-2.0 OR GPL-2.0-only) AND (Apache-2.0 OR MIT) AND (Apache-2.0 OR MIT OR Zlib) AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later AND ISC AND MIT AND (MIT OR Unlicense) AND Unicode-3.0 AND Zlib
+License:        (0BSD OR Apache-2.0 OR MIT) AND Apache-2.0 AND (Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 OR GPL-2.0-only) AND (Apache-2.0 OR MIT) AND (Apache-2.0 OR MIT OR Zlib) AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later AND ISC AND MIT AND (MIT OR Unlicense) AND Unicode-3.0 AND Zlib
 URL:            https://github.com/hexmoss-dev/frame
 Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 # Offline vendored crate sources produced for each tagged release.
@@ -108,6 +108,10 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Wed Dec 30 2026 sachesi <xsachesi@pm.me> - 0.5.0-1
+- Publish File, Edit, View, Go, and Quick Edit Tools menus through the global menu bar and fold them into the window menu when inactive
+- Build against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.11.0
+
 * Tue Dec 29 2026 sachesi <xsachesi@pm.me> - 0.4.1-1
 - Scroll the Quick Edit tool strip in narrow windows, disable export actions while busy, and preserve annotations during overwrite saves
 - Bound EXIF metadata reads, SVG zoom rasterization, HEIF extent parsing, and image encoding arithmetic
