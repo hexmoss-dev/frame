@@ -81,6 +81,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.5.1" date="2026-12-30">
+      <description>
+        <p>Image Viewer builds against meridian-toolkit and meridian crates 0.11.2, pinning inline submenus in place and fading scrolled toolbar header bands smoothly.</p>
+        <p xml:lang="uk">Переглядач зображень збирається з meridian-toolkit і бібліотеками meridian 0.11.2, закріплюючи розташування вбудованих підменю та плавно перемикаючи прокручувану панель інструментів.</p>
+        <p xml:lang="ru">Просмотрщик изображений собирается с meridian-toolkit и библиотеками meridian 0.11.2, закрепляя положение встроенных подменю и плавно переключая прокручиваемую панель инструментов.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-30">
       <description>
         <p>Image Viewer publishes File, Edit, View, and Go menus in viewer mode and File, Edit, Tools, and View menus in Quick Edit through the desktop global menu bar, mirrors folder navigation, rotation, crop and annotation tool selection, undo and redo, details, and fullscreen toggles, folds those menus into the window menu when no global menu host is active, and builds against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.11.0.</p>

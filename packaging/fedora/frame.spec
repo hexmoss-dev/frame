@@ -4,7 +4,7 @@
 
 Name:           frame
 # The release workflow and Copr set Version to the tag they build.
-Version:        0.5.0
+Version:        0.5.1
 Release:        1%{?dist}
 Summary:        Look at pictures
 
@@ -108,6 +108,9 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Wed Dec 30 2026 sachesi <xsachesi@pm.me> - 0.5.1-1
+- Build against meridian-toolkit and meridian crates 0.11.2
+
 * Wed Dec 30 2026 sachesi <xsachesi@pm.me> - 0.5.0-1
 - Publish File, Edit, View, Go, and Quick Edit Tools menus through the global menu bar and fold them into the window menu when inactive
 - Build against meridian-toolkit, meridian-picture, meridian-desktop, meridian-files, meridian-time, and meridian-i18n 0.11.0
