@@ -1,0 +1,110 @@
+%global app_id org.hexmoss.Frame
+
+Name:           frame
+Version:        0.5.1
+Release:        0
+Summary:        Look at pictures
+
+# Own crate: GPL-3.0-or-later; statically linked crate licenses included.
+License:        (0BSD OR Apache-2.0 OR MIT) AND Apache-2.0 AND (Apache-2.0 OR Apache-2.0 WITH LLVM-exception OR MIT) AND (Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 OR GPL-2.0-only) AND (Apache-2.0 OR MIT) AND (Apache-2.0 OR MIT OR Zlib) AND BSD-2-Clause AND BSD-3-Clause AND GPL-3.0-or-later AND ISC AND MIT AND (MIT OR Unlicense) AND Unicode-3.0 AND Zlib
+URL:            https://github.com/hexmoss-dev/frame
+Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+# Offline vendored crate sources produced for each tagged release.
+Source1:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.tar.xz
+
+# Matches the architectures supported by the meridian runtime packages.
+ExclusiveArch:  x86_64 aarch64 riscv64
+
+BuildRequires:  AppStream
+BuildRequires:  cargo
+BuildRequires:  desktop-file-utils
+BuildRequires:  gcc
+BuildRequires:  rust >= 1.92
+BuildRequires:  pkgconfig(fontconfig)
+BuildRequires:  pkgconfig(wayland-client)
+BuildRequires:  pkgconfig(xkbcommon)
+
+# Frame runs in a meridian session and spawns meridian-picture-loader for
+# sandboxed image decoding; ash loads libvulkan.so.1 dynamically at run time.
+Requires:       meridian
+Requires:       meridian-picture-loader
+Requires:       libvulkan.so.1()(64bit)
+Requires:       hicolor-icon-theme >= 0.17
+
+# Optional software decoders loaded by meridian-picture-loader for AVIF and HEIC.
+Recommends:     libdav1d7
+Recommends:     libde265-0
+
+%description
+Frame is the picture viewer of the Meridian desktop, written in Rust. It shows
+one picture at a time and steps through the others in its folder in natural name
+order, decoding every file in the sandboxed meridian-picture-loader process. It
+supports PNG, JPEG, GIF, WebP, TIFF, BMP, ICO, JPEG XL, and SVG, plus HEIC and
+AVIF when libde265 and libdav1d are installed, including animated GIF, WebP, and
+PNG.
+
+Pictures decode at display size and reload at full resolution on zoom, with
+adjacent pictures read ahead. Frame includes a details sidebar for file and EXIF
+camera metadata, lossless rotate and flip for JPEG, PNG, TIFF, HEIC, and AVIF,
+trash with undo, clipboard file copy, Open With, and Set as Wallpaper.
+
+%prep
+%autosetup -n %{name}-%{version} -b 1
+# Upstream crates occasionally ship executable source files whose #![...]
+# attributes trip brp-mangle-shebangs when copied into debugsource.
+find vendor -type f \( -name '*.rs' -o -name '*.c' -o -name '*.h' \) -perm /111 -exec chmod -x {} +
+
+%build
+export CARGO_HOME="$PWD/.cargo-home"
+export LIBEXECDIR="%{_libexecdir}"
+# Line-table debuginfo preserves -debuginfo/-debugsource packages with half the link memory.
+export RUSTFLAGS="-C debuginfo=1 -C strip=none -C link-arg=-Wl,-z,relro,-z,now"
+%if 0%{?_cargo_target_dir:1}
+export CARGO_TARGET_DIR="%{_cargo_target_dir}"
+%endif
+cargo build --release --offline --locked
+
+%install
+%if 0%{?_cargo_target_dir:1}
+target="%{_cargo_target_dir}/release"
+%else
+target="target/release"
+%endif
+install -Dpm 0755 "$target/frame" %{buildroot}%{_bindir}/frame
+
+install -Dpm 0644 data/%{app_id}.desktop \
+  %{buildroot}%{_datadir}/applications/%{app_id}.desktop
+install -Dpm 0644 data/%{app_id}.metainfo.xml \
+  %{buildroot}%{_datadir}/metainfo/%{app_id}.metainfo.xml
+install -Dpm 0644 data/icons/hicolor/scalable/apps/%{app_id}.svg \
+  %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
+install -Dpm 0644 data/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg \
+  %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
+
+# English strings are compiled in; tag runtime Fluent catalogs with %%lang.
+: > %{name}.lang
+for catalog in locale/*/frame.ftl; do
+  lang=$(basename "$(dirname "$catalog")")
+  [ "$lang" = "en-US" ] && continue
+  install -Dpm 0644 "$catalog" "%{buildroot}%{_datadir}/locale/${lang}/frame.ftl"
+  echo "%%lang(${lang}) %{_datadir}/locale/${lang}/frame.ftl" >> %{name}.lang
+done
+sort -u -o %{name}.lang %{name}.lang
+
+%check
+desktop-file-validate %{buildroot}%{_datadir}/applications/%{app_id}.desktop
+appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/%{app_id}.metainfo.xml
+test -x %{buildroot}%{_bindir}/frame
+
+%files -f %{name}.lang
+%license LICENSE
+%doc README.md docs
+%{_bindir}/frame
+%{_datadir}/applications/%{app_id}.desktop
+%{_datadir}/metainfo/%{app_id}.metainfo.xml
+%{_datadir}/icons/hicolor/scalable/apps/%{app_id}.svg
+%{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
+
+%changelog
+* Thu Dec 31 2026 sachesi <xsachesi@pm.me> - 0.5.1-0
+- Package frame 0.5.1 for openSUSE OBS
