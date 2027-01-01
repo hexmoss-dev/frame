@@ -1,7 +1,7 @@
 %global app_id org.hexmoss.Frame
 
 Name:           frame
-Version:        0.5.1
+Version:        0.5.2
 Release:        0
 Summary:        Look at pictures
 
@@ -114,5 +114,9 @@ test -x %{buildroot}%{_bindir}/frame
 %{_datadir}/icons/hicolor/symbolic/apps/%{app_id}-symbolic.svg
 
 %changelog
+* Fri Jan 01 2027 sachesi <xsachesi@pm.me> - 0.5.2-0
+- Build against meridian-toolkit, meridian-picture, and meridian crates 0.12.1
+- Add openSUSE OBS and Arch AUR packaging
+
 * Thu Dec 31 2026 sachesi <xsachesi@pm.me> - 0.5.1-0
 - Package frame 0.5.1 for openSUSE OBS

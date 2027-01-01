@@ -3,7 +3,7 @@
 # pkgver and sha256sums are filled in by .github/workflows/aur.yml for each release.
 pkgname=meridian-frame
 _name=frame
-pkgver=0.5.1
+pkgver=0.5.2
 pkgrel=1
 pkgdesc='Picture viewer of the Meridian desktop'
 arch=('x86_64' 'aarch64')
