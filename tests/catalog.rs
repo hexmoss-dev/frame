@@ -1,5 +1,5 @@
-//! Verifies catalog integrity across English, Russian, and Ukrainian Fluent files,
-//! source `tr!` call parity, and live plural resolution via `meridian-i18n`.
+//! Verifies catalog integrity across all shipped Fluent files, source `tr!`
+//! call parity, and live plural resolution via `meridian-i18n`.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -71,14 +71,14 @@ fn translations_have_exact_key_and_variable_parity() {
         checked.insert(lang.to_string_lossy().into_owned());
     }
 
-    assert!(
-        checked.contains("ru"),
-        "expected Russian catalog in locale/ru/"
-    );
-    assert!(
-        checked.contains("uk"),
-        "expected Ukrainian catalog in locale/uk/"
-    );
+    for expected in [
+        "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "uk", "zh-CN",
+    ] {
+        assert!(
+            checked.contains(expected),
+            "expected {expected} catalog in locale/{expected}/"
+        );
+    }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
@@ -90,7 +90,20 @@ fn plural_resolution_via_meridian_i18n() {
     }
 
     let exe = env::current_exe().expect("test executable path");
-    for (lang, posix) in [("en-US", "C"), ("ru", "ru_RU.UTF-8"), ("uk", "uk_UA.UTF-8")] {
+    for (lang, posix) in [
+        ("en-US", "C"),
+        ("de", "de_DE.UTF-8"),
+        ("es", "es_ES.UTF-8"),
+        ("fr", "fr_FR.UTF-8"),
+        ("it", "it_IT.UTF-8"),
+        ("ja", "ja_JP.UTF-8"),
+        ("ko", "ko_KR.UTF-8"),
+        ("pl", "pl_PL.UTF-8"),
+        ("pt-BR", "pt_BR.UTF-8"),
+        ("ru", "ru_RU.UTF-8"),
+        ("uk", "uk_UA.UTF-8"),
+        ("zh-CN", "zh_CN.UTF-8"),
+    ] {
         let output = Command::new(&exe)
             .args([
                 "--exact",
@@ -139,59 +152,111 @@ fn check_parity(
     }
 }
 
+type ByteCase = (u64, &'static str);
+type DimCase = (u32, u32, &'static str);
+
+const BYTE_CASES: &[(&str, &[ByteCase])] = &[
+    ("en-US", &[(0, "0 bytes"), (1, "1 byte"), (2, "2 bytes")]),
+    ("de", &[(1, "1 Byte"), (2, "2 Bytes")]),
+    ("es", &[(1, "1 byte"), (2, "2 bytes")]),
+    ("fr", &[(0, "0 octet"), (1, "1 octet"), (2, "2 octets")]),
+    ("it", &[(1, "1 byte"), (2, "2 byte")]),
+    ("ja", &[(5, "5 バイト")]),
+    ("ko", &[(5, "5바이트")]),
+    (
+        "pl",
+        &[
+            (1, "1 bajt"),
+            (2, "2 bajty"),
+            (5, "5 bajtów"),
+            (22, "22 bajty"),
+        ],
+    ),
+    ("pt-BR", &[(0, "0 byte"), (1, "1 byte"), (2, "2 bytes")]),
+    (
+        "ru",
+        &[
+            (1, "1 байт"),
+            (2, "2 байта"),
+            (5, "5 байт"),
+            (22, "22 байта"),
+        ],
+    ),
+    (
+        "uk",
+        &[
+            (1, "1 байт"),
+            (2, "2 байти"),
+            (5, "5 байтів"),
+            (22, "22 байти"),
+        ],
+    ),
+    ("zh-CN", &[(5, "5 字节")]),
+];
+
+const DIM_CASES: &[(&str, &[DimCase])] = &[
+    (
+        "en-US",
+        &[(1, 1, "1 × 1 pixel"), (40, 30, "40 × 30 pixels")],
+    ),
+    ("de", &[(40, 30, "40 × 30 Pixel")]),
+    (
+        "es",
+        &[(40, 1, "40 × 1 píxel"), (40, 30, "40 × 30 píxeles")],
+    ),
+    ("fr", &[(40, 1, "40 × 1 pixel"), (40, 30, "40 × 30 pixels")]),
+    ("it", &[(40, 30, "40 × 30 pixel")]),
+    ("ja", &[(40, 30, "40 × 30 ピクセル")]),
+    ("ko", &[(40, 30, "40 × 30픽셀")]),
+    (
+        "pl",
+        &[
+            (40, 1, "40 × 1 piksel"),
+            (40, 2, "40 × 2 piksele"),
+            (40, 30, "40 × 30 pikseli"),
+        ],
+    ),
+    (
+        "pt-BR",
+        &[(40, 1, "40 × 1 pixel"), (40, 30, "40 × 30 pixels")],
+    ),
+    (
+        "ru",
+        &[
+            (40, 1, "40 × 1 пиксель"),
+            (40, 2, "40 × 2 пикселя"),
+            (40, 30, "40 × 30 пикселей"),
+        ],
+    ),
+    (
+        "uk",
+        &[
+            (40, 1, "40 × 1 піксель"),
+            (40, 2, "40 × 2 пікселі"),
+            (40, 30, "40 × 30 пікселів"),
+        ],
+    ),
+    ("zh-CN", &[(40, 30, "40 × 30 像素")]),
+];
+
 fn assert_plurals_for(lang: &str) {
     let catalog = Catalog::new("frame", ENGLISH_FTL);
-    match lang {
-        "en-US" => {
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 0_u64), "0 bytes");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 1_u64), "1 byte");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 2_u64), "2 bytes");
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 1_u32, height = 1_u32),
-                "1 × 1 pixel"
-            );
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 30_u32),
-                "40 × 30 pixels"
-            );
-        }
-        "ru" => {
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 1_u64), "1 байт");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 2_u64), "2 байта");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 5_u64), "5 байт");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 22_u64), "22 байта");
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 1_u32),
-                "40 × 1 пиксель"
-            );
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 2_u32),
-                "40 × 2 пикселя"
-            );
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 30_u32),
-                "40 × 30 пикселей"
-            );
-        }
-        "uk" => {
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 1_u64), "1 байт");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 2_u64), "2 байти");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 5_u64), "5 байтів");
-            assert_eq!(tr!(@ catalog, "size-bytes", count = 22_u64), "22 байти");
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 1_u32),
-                "40 × 1 піксель"
-            );
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 2_u32),
-                "40 × 2 пікселі"
-            );
-            assert_eq!(
-                tr!(@ catalog, "detail-dimensions-value", width = 40_u32, height = 30_u32),
-                "40 × 30 пікселів"
-            );
-        }
-        other => panic!("unexpected locale {other}"),
+    let (_, byte_cases) = BYTE_CASES
+        .iter()
+        .find(|(code, _)| *code == lang)
+        .unwrap_or_else(|| panic!("unexpected locale {lang}"));
+    for &(count, expected) in *byte_cases {
+        assert_eq!(tr!(@ catalog, "size-bytes", count = count), expected);
+    }
+    let (_, dim_cases) = DIM_CASES
+        .iter()
+        .find(|(code, _)| *code == lang)
+        .unwrap_or_else(|| panic!("unexpected locale {lang}"));
+    for &(width, height, expected) in *dim_cases {
+        assert_eq!(
+            tr!(@ catalog, "detail-dimensions-value", width = width, height = height),
+            expected
+        );
     }
 }
 
