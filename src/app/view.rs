@@ -90,7 +90,7 @@ impl Frame {
                 .on_touch(|touch| Some(Message::EditTouched(touch)))
                 .role(Role::Group)
                 .accessible_name(tr!("picture-accessible-name"))
-                .cursor(edit.cursor)
+                .cursor(edit.cursor.clone())
                 .into();
         }
         let fullscreen = cx.fullscreen();
