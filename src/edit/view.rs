@@ -48,6 +48,7 @@ pub fn edit_pill(edit: &EditSession) -> View<Message> {
             .spacing(PILL_SPACING)
             .align(Align::Center, Align::Center),
     )
+    .max_content_size(f32::INFINITY)
     .hide_scrollbar();
     let bar = floating_surface(strip, Insets::all(PILL_PADDING))
         .radius(meridian_toolkit::style::control_radius(PILL_HEIGHT))

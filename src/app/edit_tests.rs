@@ -655,6 +655,27 @@ fn quick_edit_pill_fits_narrow_window_width() {
     wait_edit_loaded(&mut frame);
     frame.shortcut("c");
 
+    frame.resize(1100.0, 700.0);
+    let wide_crop = frame
+        .drawn_background_of_key("edit-crop")
+        .expect("crop button drawn")
+        .rect;
+    let wide_pill = frame
+        .drawn_backgrounds()
+        .into_iter()
+        .find(|bg| {
+            bg.rect.y > 500.0
+                && bg.rect.height > wide_crop.height
+                && bg.rect.height < 80.0
+                && bg.radii[0] > 0.0
+        })
+        .expect("wide quick-edit pill drawn")
+        .rect;
+    assert!(
+        wide_pill.width > 500.0,
+        "wide quick-edit pill collapsed instead of sizing to its tools: {wide_pill:?}"
+    );
+
     frame.resize(420.0, 640.0);
     let crop = frame
         .drawn_background_of_key("edit-crop")
@@ -674,6 +695,10 @@ fn quick_edit_pill_fits_narrow_window_width() {
     assert!(
         pill.x >= 0.0 && pill.x + pill.width <= 420.0 + 0.5,
         "quick-edit pill overflows 420 px viewport: {pill:?}"
+    );
+    assert!(
+        pill.width > 350.0,
+        "narrow quick-edit pill collapsed instead of filling available width: {pill:?}"
     );
     assert!(
         crop.x >= pill.x - 0.5,
